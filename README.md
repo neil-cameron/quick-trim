@@ -7,7 +7,8 @@ QuickTrim is a lightweight macOS app for fast, region-based trimming of video an
 - Mark trim points to split the timeline into regions.
 - Bin regions you want removed; kept regions export in order.
 - Preview the export timeline.
-- Export video or audio with a simple save dialog and progress overlay.
+- Export video or audio with a simple save dialog and progress overlay (cancel any time with `Esc`).
+- Remembers every file you open: markers, binned regions, crop, playhead and zoom come back when you reopen it, so there's nothing to save.
 
 ## How to use
 1. Launch the app and drop a video/audio file.
@@ -33,7 +34,15 @@ QuickTrim is a lightweight macOS app for fast, region-based trimming of video an
 - Toggle Skimming: `⌘⌥S`
 - Zoom (100%–5000%): `⌘+` / `⌘-`
 - Export: `⌘⇧E`
+- Cancel an export: `Esc`
+- Start a reopened file over: `⌘Z` straight after opening
+- Help: `⌘?`
 
 ## Supported formats
 - Open: common video (`.mov`, `.mp4`, `.m4v`, `.avi`) and audio (`.mp3`, `.m4a`, `.aiff`, `.wav`).
 - Export: video exports as `.mov`, `.mp4`, or `.m4v` (the extension you choose sets the container; the default matches the source). WAV and AIFF sources can export to the same format or `.m4a`; compressed audio (MP3, AAC…) exports to `.m4a`.
+
+## Development
+- Build and install: `./QuickTrim/build_release_app.sh --install` (runs the unit tests first and stops if any fail).
+- Tests only: `xcodebuild -project QuickTrim/QuickTrim.xcodeproj -scheme QuickTrim CODE_SIGNING_ALLOWED=NO test`.
+- Saved per-file state lives in `~/Library/Application Support/QuickTrim/Sessions` (one JSON file per media file).

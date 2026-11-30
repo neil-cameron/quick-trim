@@ -6,111 +6,25 @@
 //
 //  Built into the app rather than as an Apple help book, because recent
 //  macOS versions show help books in the Tips app instead of a native help
-//  window. The pages are plain HTML in the app's Help folder, light and dark.
-//  (Same design as Neil's Outline app.)
+//  window. The pages are drawn natively (SwiftUI) from HelpContent.swift,
+//  in light and dark.
 //
 
 import AppKit
-import WebKit
+import SwiftUI
 
 @MainActor
 enum HelpCenter {
-
-    struct Topic: Hashable, Sendable {
-        let file: String
-        let title: String
-        let symbol: String
-    }
-
-    /// In the order the sidebar lists them.
-    nonisolated static let topics: [Topic] = [
-        Topic(file: "index", title: "Welcome", symbol: "house"),
-        Topic(file: "getting-started", title: "Getting Started", symbol: "play.circle"),
-        Topic(file: "trimming", title: "Trimming with Regions", symbol: "scissors"),
-        Topic(file: "markers", title: "Moving and Removing Markers", symbol: "arrow.left.and.right"),
-        Topic(file: "timeline", title: "Using the Timeline", symbol: "waveform"),
-        Topic(file: "crop", title: "Cropping Video", symbol: "crop"),
-        Topic(file: "export", title: "Exporting", symbol: "square.and.arrow.up"),
-        Topic(file: "shortcuts", title: "Keyboard Shortcuts", symbol: "keyboard"),
-        Topic(file: "troubleshooting", title: "Troubleshooting", symbol: "wrench.and.screwdriver"),
-    ]
-
-    nonisolated static var directory: URL? {
-        guard let url = Bundle.main.resourceURL?.appendingPathComponent("Help"),
-              FileManager.default.fileExists(atPath: url.appendingPathComponent("index.html").path)
-        else { return nil }
-        return url
-    }
-
-    nonisolated static func url(for topic: Topic) -> URL? {
-        directory?.appendingPathComponent(topic.file + ".html")
-    }
-
-    /// Each topic's words, for searching, read once.
-    nonisolated static let searchText: [Topic: String] = {
-        var result: [Topic: String] = [:]
-        for topic in topics {
-            guard let url = url(for: topic),
-                  let html = try? String(contentsOf: url, encoding: .utf8) else { continue }
-            let text = html.replacingOccurrences(of: "<[^>]+>", with: " ", options: .regularExpression)
-                .replacingOccurrences(of: "&amp;", with: "&")
-                .replacingOccurrences(of: "&lt;", with: "<")
-                .replacingOccurrences(of: "&gt;", with: ">")
-            result[topic] = topic.title + " " + text
-        }
-        return result
-    }()
-
-    /// Reduces a word to a rough stem so "move" finds "moving", "markers"
-    /// finds "marker" and "trimming" finds "trim".
-    nonisolated static func stem(_ word: String) -> String {
-        var w = word
-        if w.count > 5, w.hasSuffix("ing") {
-            w.removeLast(3)
-            if w.count > 2, let last = w.last, w.dropLast().last == last { w.removeLast() }  // trimm → trim
-        } else if w.count > 4, w.hasSuffix("ed") {
-            w.removeLast(2)
-        } else if w.count > 3, w.hasSuffix("s") {
-            w.removeLast()
-        }
-        if w.count > 3, w.hasSuffix("e") { w.removeLast() }  // move → mov, so it matches "moving"
-        return w
-    }
-
-    /// Topics containing every word of `query` (by stem), best matches first:
-    /// title matches, then how often the words appear. The Welcome page
-    /// mentions every topic, so it ranks below the specific ones.
-    nonisolated static func search(_ query: String) -> [Topic] {
-        let words = query.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map { stem(String($0)) }
-        guard !words.isEmpty else { return topics }
-
-        func score(_ topic: Topic) -> Int? {
-            let text = (searchText[topic] ?? topic.title).lowercased()
-            guard words.allSatisfy({ text.contains($0) }) else { return nil }
-            let title = topic.title.lowercased()
-            let titleHits = words.filter { title.contains($0) }.count
-            let occurrences = words.reduce(0) { $0 + text.components(separatedBy: $1).count - 1 }
-            var total = titleHits * 100 + min(occurrences, 50)
-            if titleHits == words.count { total += 1000 }
-            if topic.file == "index" { total -= 500 }
-            return total
-        }
-
-        return topics
-            .compactMap { topic in score(topic).map { (topic, $0) } }
-            .sorted { $0.1 > $1.1 }
-            .map(\.0)
-    }
 
     // MARK: Showing
 
     private static var controller: HelpWindowController?
 
-    static func show(_ file: String = "index") {
+    static func show(_ topicID: String = HelpContent.welcome.id) {
         if controller == nil { controller = HelpWindowController() }
         controller?.showWindow(nil)
         controller?.window?.makeKeyAndOrderFront(nil)
-        controller?.open(topics.first { $0.file == file } ?? topics[0])
+        controller?.open(HelpContent.topic(topicID) ?? HelpContent.welcome)
         NSApp.activate()
     }
 
@@ -158,14 +72,17 @@ final class HelpWindowController: NSWindowController, NSToolbarDelegate, NSSearc
         window.toolbar = toolbar
 
         sidebar.onSelect = { [weak self] topic in self?.page.load(topic) }
-        page.onNavigate = { [weak self] file in self?.sidebar.highlight(file) }
+        page.onOpenTopic = { [weak self] topic, anchor in
+            self?.sidebar.highlight(topic.id)
+            self?.page.load(topic, anchor: anchor)
+        }
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
-    func open(_ topic: HelpCenter.Topic) {
-        sidebar.highlight(topic.file)
+    func open(_ topic: HelpTopic) {
+        sidebar.highlight(topic.id)
         page.load(topic)
     }
 
@@ -190,9 +107,12 @@ final class HelpWindowController: NSWindowController, NSToolbarDelegate, NSSearc
     }
 
     @objc private func search(_ sender: NSSearchField) {
-        let results = HelpCenter.search(sender.stringValue)
+        let results = HelpContent.search(sender.stringValue)
         sidebar.show(results)
-        if let first = results.first, !sender.stringValue.isEmpty {
+        if sender.stringValue.isEmpty {
+            page.setHighlight(nil)
+        } else if let first = results.first {
+            sidebar.highlight(first.id)
             page.load(first, highlighting: sender.stringValue)
         }
     }
@@ -210,8 +130,8 @@ final class HelpWindowController: NSWindowController, NSToolbarDelegate, NSSearc
 @MainActor
 private final class HelpSidebar: NSViewController, NSTableViewDataSource, NSTableViewDelegate {
     private let table = NSTableView()
-    private var shown = HelpCenter.topics
-    var onSelect: ((HelpCenter.Topic) -> Void)?
+    private var shown = HelpContent.topics
+    var onSelect: ((HelpTopic) -> Void)?
     private var isHighlighting = false
 
     override func loadView() {
@@ -227,14 +147,14 @@ private final class HelpSidebar: NSViewController, NSTableViewDataSource, NSTabl
         view = scroll
     }
 
-    func show(_ topics: [HelpCenter.Topic]) {
+    func show(_ topics: [HelpTopic]) {
         shown = topics
         table.reloadData()
     }
 
-    func highlight(_ file: String) {
-        if !shown.contains(where: { $0.file == file }) { show(HelpCenter.topics) }
-        guard let row = shown.firstIndex(where: { $0.file == file }) else { return }
+    func highlight(_ id: String) {
+        if !shown.contains(where: { $0.id == id }) { show(HelpContent.topics) }
+        guard let row = shown.firstIndex(where: { $0.id == id }) else { return }
         isHighlighting = true
         table.selectRowIndexes([row], byExtendingSelection: false)
         table.scrollRowToVisible(row)
@@ -269,40 +189,309 @@ private final class HelpSidebar: NSViewController, NSTableViewDataSource, NSTabl
     }
 }
 
+/// The page area: a SwiftUI page in the right-hand pane.
 @MainActor
-private final class HelpPage: NSViewController, WKNavigationDelegate {
-    private let web = WKWebView()
-    var onNavigate: ((String) -> Void)?
-    private var pendingHighlight: String?
+private final class HelpPage: NSViewController {
+    private let model = HelpPageModel()
+    var onOpenTopic: ((HelpTopic, String?) -> Void)? {
+        get { model.onOpenTopic }
+        set { model.onOpenTopic = newValue }
+    }
 
     override func loadView() {
-        web.navigationDelegate = self
-        view = web
+        view = NSHostingView(rootView: HelpPageView(model: model))
     }
 
-    func load(_ topic: HelpCenter.Topic, highlighting query: String? = nil) {
-        guard let url = HelpCenter.url(for: topic), let directory = HelpCenter.directory else { return }
-        pendingHighlight = query
-        web.loadFileURL(url, allowingReadAccessTo: directory)
+    func load(_ topic: HelpTopic, anchor: String? = nil, highlighting query: String? = nil) {
+        model.topic = topic
+        model.highlight = query.map(HelpContent.searchStems) ?? []
+        model.anchor = anchor
+        model.scrollRequest += 1
     }
 
-    // Links between topics stay here; anything else opens in its own app.
-    func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
-                 decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
-        guard let url = navigationAction.request.url else { return decisionHandler(.cancel) }
-        if url.isFileURL { return decisionHandler(.allow) }
-        NSWorkspace.shared.open(url)
-        decisionHandler(.cancel)
+    func setHighlight(_ query: String?) {
+        model.highlight = query.map(HelpContent.searchStems) ?? []
     }
+}
 
-    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        if let file = webView.url?.deletingPathExtension().lastPathComponent { onNavigate?(file) }
-        if let query = pendingHighlight, !query.isEmpty {
-            pendingHighlight = nil
-            let configuration = WKFindConfiguration()
-            configuration.caseSensitive = false
-            webView.find(query, configuration: configuration) { _ in }
+@MainActor
+final class HelpPageModel: ObservableObject {
+    @Published var topic: HelpTopic = HelpContent.welcome
+    /// Search-word stems to highlight on the page.
+    @Published var highlight: [String] = []
+    /// Heading to scroll to, or nil for the top.
+    @Published var anchor: String?
+    /// Bumped on every load, so loading the same page again still scrolls.
+    @Published var scrollRequest = 0
+    var onOpenTopic: ((HelpTopic, String?) -> Void)?
+}
+
+/// One help page, drawn natively. Layout follows FollowUp's help.
+struct HelpPageView: View {
+    @ObservedObject var model: HelpPageModel
+
+    private static let top = "top"
+
+    var body: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    header
+                        .id(Self.top)
+                    ForEach(Array(model.topic.blocks.enumerated()), id: \.offset) { _, block in
+                        HelpBlockView(block: block, highlight: model.highlight, onOpenTopic: open)
+                    }
+                }
+                .frame(maxWidth: 600, alignment: .leading)
+                .padding(.horizontal, 36)
+                .padding(.vertical, 30)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .textSelection(.enabled)
+            }
+            .background(Color(nsColor: .textBackgroundColor))
+            .environment(\.openURL, OpenURLAction { url in
+                guard url.scheme == "help" else { return .systemAction }
+                let id = url.host ?? url.path
+                if let topic = HelpContent.topic(id) { open(topic, anchor: url.fragment) }
+                return .handled
+            })
+            .onChange(of: model.scrollRequest) { _, _ in
+                // After the new page has laid out
+                DispatchQueue.main.async {
+                    proxy.scrollTo(model.anchor ?? Self.top, anchor: .top)
+                }
+            }
         }
+    }
+
+    private func open(_ topic: HelpTopic, anchor: String? = nil) {
+        model.onOpenTopic?(topic, anchor)
+    }
+
+    @ViewBuilder
+    private var header: some View {
+        if model.topic.id == HelpContent.welcome.id {
+            HStack(alignment: .center, spacing: 18) {
+                Image(nsImage: NSApp.applicationIconImage)
+                    .resizable()
+                    .interpolation(.high)
+                    .frame(width: 92, height: 92)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(model.topic.heading)
+                        .font(.system(size: 26, weight: .semibold))
+                    Text(model.topic.summary)
+                        .font(.system(size: 13.5))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .padding(.bottom, 6)
+        } else {
+            HStack(alignment: .center, spacing: 14) {
+                Image(systemName: model.topic.symbol)
+                    .font(.system(size: 22, weight: .medium))
+                    .foregroundStyle(.white)
+                    .frame(width: 46, height: 46)
+                    .background(RoundedRectangle(cornerRadius: 11).fill(Color.accentColor.gradient))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(model.topic.heading)
+                        .font(.system(size: 22, weight: .semibold))
+                    Text(model.topic.summary)
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .padding(.bottom, 4)
+        }
+    }
+}
+
+private struct HelpBlockView: View {
+    let block: HelpBlock
+    let highlight: [String]
+    let onOpenTopic: (HelpTopic, String?) -> Void
+
+    private static let bodySize: CGFloat = 13.5
+
+    var body: some View {
+        switch block {
+        case .heading(let text, let anchor):
+            Text(styled(text))
+                .font(.system(size: 15, weight: .semibold))
+                .padding(.top, 10)
+                .id(anchor ?? text)
+
+        case .question(let text):
+            Text(styled(text))
+                .font(.system(size: 14, weight: .semibold))
+                .padding(.top, 8)
+
+        case .paragraph(let text):
+            bodyText(text)
+
+        case .steps(let items):
+            VStack(alignment: .leading, spacing: 10) {
+                ForEach(Array(items.enumerated()), id: \.offset) { index, item in
+                    HStack(alignment: .firstTextBaseline, spacing: 10) {
+                        Text("\(index + 1)")
+                            .font(.system(size: 11, weight: .semibold))
+                            .monospacedDigit()
+                            .foregroundStyle(.white)
+                            .frame(width: 20, height: 20)
+                            .background(Circle().fill(Color.accentColor))
+                            .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
+                        bodyText(item)
+                    }
+                }
+            }
+
+        case .bullets(let items):
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+                    HStack(alignment: .firstTextBaseline, spacing: 9) {
+                        Text("\u{2022}")
+                            .foregroundStyle(.secondary)
+                        bodyText(item)
+                    }
+                }
+            }
+
+        case .table(let rows, let header):
+            Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 18, verticalSpacing: 9) {
+                ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
+                    let isHeader = header && index == 0
+                    GridRow {
+                        ForEach(Array(row.enumerated()), id: \.offset) { _, cell in
+                            Text(styled(cell))
+                                .font(.system(size: isHeader ? 12 : Self.bodySize, weight: isHeader ? .semibold : .regular))
+                                .foregroundStyle(isHeader ? .secondary : .primary)
+                                .lineSpacing(2)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .gridColumnAlignment(.leading)
+                        }
+                    }
+                    if isHeader || index < rows.count - 1 {
+                        Divider().gridCellUnsizedAxes(.horizontal)
+                    }
+                }
+            }
+            .padding(.vertical, 2)
+
+        case .note(let text):
+            callout(text, symbol: "lightbulb.fill", tint: .yellow)
+
+        case .warning(let text):
+            callout(text, symbol: "exclamationmark.triangle.fill", tint: .orange)
+
+        case .topicList:
+            VStack(spacing: 8) {
+                ForEach(HelpContent.topics.filter { $0.id != HelpContent.welcome.id }) { topic in
+                    TopicCard(topic: topic) { onOpenTopic(topic, nil) }
+                }
+            }
+            .padding(.top, 4)
+        }
+    }
+
+    private func bodyText(_ markdown: String) -> some View {
+        Text(styled(markdown))
+            .font(.system(size: Self.bodySize))
+            .lineSpacing(3)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func callout(_ text: String, symbol: String, tint: Color) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: symbol)
+                .foregroundStyle(tint)
+                .padding(.top, 1)
+            Text(styled(text))
+                .font(.system(size: 13))
+                .lineSpacing(3)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 9).fill(tint.opacity(0.12)))
+        .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(tint.opacity(0.28)))
+        .padding(.top, 6)
+    }
+
+    private func styled(_ markdown: String) -> AttributedString {
+        HelpText.styled(markdown, highlight: highlight)
+    }
+}
+
+/// A Welcome-page link to a topic.
+private struct TopicCard: View {
+    let topic: HelpTopic
+    let action: () -> Void
+    @State private var isHovering = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                Image(systemName: topic.symbol)
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(Color.accentColor)
+                    .frame(width: 28)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(topic.title)
+                        .font(.system(size: 13.5, weight: .semibold))
+                        .foregroundStyle(.primary)
+                    Text(topic.summary)
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.tertiary)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .contentShape(Rectangle())
+            .background(
+                RoundedRectangle(cornerRadius: 9)
+                    .fill(Color.primary.opacity(isHovering ? 0.07 : 0.035))
+            )
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovering = $0 }
+        .accessibilityLabel(topic.title)
+        .accessibilityHint(topic.summary)
+    }
+}
+
+/// Markdown for help pages: keys in `backticks` become keycaps, and search
+/// words are highlighted.
+enum HelpText {
+    static func styled(_ markdown: String, highlight: [String]) -> AttributedString {
+        let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
+        var text = (try? AttributedString(markdown: markdown, options: options)) ?? AttributedString(markdown)
+
+        // Keycaps: `⌘O` → medium weight on a faint tint, padded with thin
+        // spaces (Text can't round a background). Replaced back to front so
+        // earlier ranges stay valid.
+        let keyRanges = text.runs
+            .filter { $0.inlinePresentationIntent?.contains(.code) == true }
+            .map(\.range)
+        for range in keyRanges.reversed() {
+            var key = AttributedString("\u{2009}" + String(text[range].characters) + "\u{2009}")
+            key.font = .system(size: 12, weight: .medium, design: .rounded)
+            key.backgroundColor = Color.primary.opacity(0.08)
+            text.replaceSubrange(range, with: key)
+        }
+
+        for word in highlight where !word.isEmpty {
+            var searchStart = text.startIndex
+            while searchStart < text.endIndex,
+                  let found = text[searchStart...].range(of: word, options: [.caseInsensitive, .diacriticInsensitive]) {
+                text[found].backgroundColor = Color.yellow.opacity(0.45)
+                searchStart = found.upperBound
+            }
+        }
+        return text
     }
 }
 
@@ -316,12 +505,12 @@ final class HelpMenuSearch: NSObject, NSUserInterfaceItemSearching, @unchecked S
 
     func searchForItems(withSearch searchString: String, resultLimit: Int,
                         matchedItemHandler handleMatchedItems: @escaping ([Any]) -> Void) {
-        handleMatchedItems(Array(HelpCenter.search(searchString).prefix(resultLimit)).map(\.file))
+        handleMatchedItems(Array(HelpContent.search(searchString).prefix(resultLimit)).map(\.id))
     }
 
     func localizedTitles(forItem item: Any) -> [String] {
         guard let file = item as? String,
-              let topic = HelpCenter.topics.first(where: { $0.file == file }) else { return [] }
+              let topic = HelpContent.topic(file) else { return [] }
         return [topic.title]
     }
 

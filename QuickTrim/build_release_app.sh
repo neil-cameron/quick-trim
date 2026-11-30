@@ -9,17 +9,21 @@ ARCHIVE_PATH="${TMPDIR:-/tmp}/QuickTrim-$STAMP.xcarchive"
 OUT_DIR="$ROOT_DIR/Builds/QuickTrim-$STAMP-unsigned-release"
 APP_NAME="QuickTrim.app"
 INSTALL=0
+RUN_TESTS=1
 
 usage() {
   cat <<USAGE
-Usage: $(basename "$0") [--install]
+Usage: $(basename "$0") [--install] [--skip-tests]
 
-Builds an unsigned Release archive and copies QuickTrim.app to:
+Runs the unit tests, then builds an unsigned Release archive and copies
+QuickTrim.app to:
   Builds/QuickTrim-<timestamp>-unsigned-release/QuickTrim.app
+Nothing is built or installed if a test fails.
 
 Options:
-  --install   Replace /Applications/QuickTrim.app. The replaced app (and any
-              old QuickTrim.app.backup-* bundles) are moved to the Trash.
+  --install     Replace /Applications/QuickTrim.app. The replaced app (and any
+                old QuickTrim.app.backup-* bundles) are moved to the Trash.
+  --skip-tests  Build without running the tests first.
 USAGE
 }
 
@@ -36,6 +40,10 @@ while [[ $# -gt 0 ]]; do
       INSTALL=1
       shift
       ;;
+    --skip-tests)
+      RUN_TESTS=0
+      shift
+      ;;
     -h|--help)
       usage
       exit 0
@@ -46,6 +54,22 @@ while [[ $# -gt 0 ]]; do
       ;;
   esac
 done
+
+if [[ "$RUN_TESTS" -eq 1 ]]; then
+  echo "Running tests..."
+  TEST_LOG="${TMPDIR:-/tmp}/QuickTrim-tests-$STAMP.log"
+  if ! xcodebuild \
+    -project "$PROJECT" \
+    -scheme "$SCHEME" \
+    CODE_SIGNING_ALLOWED=NO \
+    test >"$TEST_LOG" 2>&1; then
+    grep -E "error: -|failed|TEST FAILED" "$TEST_LOG" | head -40 >&2 || true
+    echo "Tests failed; not building. Full log: $TEST_LOG" >&2
+    exit 1
+  fi
+  grep -E "Executed [0-9]+ tests" "$TEST_LOG" | tail -1
+  rm -f "$TEST_LOG"
+fi
 
 xcodebuild \
   -project "$PROJECT" \

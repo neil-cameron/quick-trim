@@ -800,131 +800,65 @@ struct StrikethroughPattern: View {
     }
 }
 
-// MARK: - Thumbnail Layout
+// MARK: - Thumbnail Strip (Normal mode)
 
-enum ThumbnailLayout {
-    /// Preferred on-screen width of one filmstrip frame.
-    static let targetWidth: CGFloat = 80
-    /// Upper bound on frames per strip: deep zoom (up to 50x) would otherwise
-    /// ask for 1,000+ frames per zoom step. Beyond this, tiles widen instead.
-    static let maxCount = 300
+/// The row of frame tiles. Tiles divide the width exactly; the clamp is a
+/// safety net so the strip can never widen its container and misalign the
+/// region overlays.
+private struct FilmstripTilesView: View {
+    let tiles: [FilmstripLoader.Tile]
+    let width: CGFloat
+    let height: CGFloat
 
-    static func count(for width: CGFloat) -> Int {
-        min(Int(ceil(width / targetWidth)), maxCount)
+    var body: some View {
+        let tileWidth = width / CGFloat(max(1, tiles.count))
+        HStack(spacing: 0) {
+            ForEach(tiles.indices, id: \.self) { index in
+                Group {
+                    if let image = tiles[index].image {
+                        Image(nsImage: image)
+                            .resizable()
+                            .aspectRatio(contentMode: .fill)
+                    } else {
+                        Color.clear
+                    }
+                }
+                .frame(width: tileWidth, height: height)
+                .clipped()
+            }
+        }
+        .frame(width: width, height: height, alignment: .leading)
+        .clipped()
     }
 }
 
-// MARK: - Thumbnail Strip (Normal mode)
-
 struct ThumbnailStripView: View {
     @EnvironmentObject var appState: AppState
-    @State private var thumbnails: [(time: Double, image: NSImage)] = []
-    @State private var lastGeneratedURL: URL?
-    @State private var lastGeneratedCount = 0
-    @State private var lastGeneratedDuration: Double = 0
-    @State private var generationTask: Task<Void, Never>?
+    @StateObject private var loader = FilmstripLoader()
 
     let width: CGFloat
     let height: CGFloat
 
-    private let thumbnailWidth = ThumbnailLayout.targetWidth
-
     var body: some View {
-        let tileWidth = width / CGFloat(max(1, thumbnails.count))
-        HStack(spacing: 0) {
-            ForEach(thumbnails, id: \.time) { thumbnail in
-                Image(nsImage: thumbnail.image)
-                    .resizable()
-                    .aspectRatio(contentMode: .fill)
-                    .frame(width: tileWidth, height: height)
-                    .clipped()
-            }
-        }
-        // Tiles divide the width exactly; the clamp is a safety net so the
-        // strip can never widen its container and misalign region overlays.
-        .frame(width: width, height: height, alignment: .leading)
-        .clipped()
-        .onAppear {
-            generateThumbnailsIfNeeded()
-        }
-        .onChange(of: appState.videoURL) { _, _ in
-            // Reset cache on new video
-            lastGeneratedURL = nil
-            lastGeneratedDuration = 0
-            thumbnails = []
-            generateThumbnailsIfNeeded()
-        }
-        .onChange(of: appState.duration) { _, newDuration in
-            // Regenerate when duration becomes available (async load)
-            if newDuration > 0 && lastGeneratedDuration == 0 {
-                generateThumbnailsIfNeeded()
-            }
-        }
-        .onChange(of: width) { _, _ in
-            generateThumbnailsIfNeeded()
-        }
+        FilmstripTilesView(tiles: loader.tiles, width: width, height: height)
+            .onAppear(perform: reload)
+            .onChange(of: appState.videoURL) { _, _ in reload() }
+            .onChange(of: appState.duration) { _, _ in reload() }
+            .onChange(of: width) { _, _ in reload() }
+            .onChange(of: height) { _, _ in reload() }
     }
 
-    private func generateThumbnailsIfNeeded() {
-        // Need valid URL and duration
-        guard let url = appState.videoURL, appState.duration > 0 else {
-            return
-        }
-
-        let countChanged = ThumbnailLayout.count(for: width) != lastGeneratedCount
-        let urlChanged = url != lastGeneratedURL
-        let durationChanged = lastGeneratedDuration == 0 && appState.duration > 0
-        let needsData = thumbnails.isEmpty
-
-        guard urlChanged || countChanged || durationChanged || needsData else { return }
-
-        lastGeneratedURL = url
-        lastGeneratedDuration = appState.duration
-        // Don't update lastGeneratedCount yet — only on successful completion
-        let capturedWidth = width
-
-        generateThumbnails(url: url, capturedWidth: capturedWidth)
-    }
-
-    private func generateThumbnails(url: URL, capturedWidth: CGFloat) {
-        generationTask?.cancel()
-
-        let asset = AVAsset(url: url)
-        let imageGenerator = AVAssetImageGenerator(asset: asset)
-        imageGenerator.appliesPreferredTrackTransform = true
-        imageGenerator.maximumSize = CGSize(width: thumbnailWidth * 2, height: height * 2)
-
-        let numberOfThumbnails = ThumbnailLayout.count(for: capturedWidth)
-        guard numberOfThumbnails > 0 && appState.duration > 0 else { return }
-
-        let interval = appState.duration / Double(numberOfThumbnails)
-
-        generationTask = Task {
-            var newThumbnails: [(time: Double, image: NSImage)] = []
-
-            for i in 0..<numberOfThumbnails {
-                if Task.isCancelled { return }
-
-                let time = Double(i) * interval + interval / 2
-                let cmTime = CMTime(seconds: time, preferredTimescale: 600)
-
-                do {
-                    let (cgImage, _) = try await imageGenerator.image(at: cmTime)
-                    let nsImage = NSImage(cgImage: cgImage, size: NSSize(width: thumbnailWidth, height: height))
-                    newThumbnails.append((time: time, image: nsImage))
-                } catch {
-                    let placeholder = NSImage(size: NSSize(width: thumbnailWidth, height: height))
-                    newThumbnails.append((time: time, image: placeholder))
-                }
-            }
-
-            if !Task.isCancelled {
-                await MainActor.run {
-                    self.thumbnails = newThumbnails
-                    self.lastGeneratedCount = numberOfThumbnails
-                }
-            }
-        }
+    private func reload() {
+        let times = FilmstripSizing.tileTimes(
+            count: ThumbnailLayout.count(for: width),
+            duration: appState.duration
+        )
+        loader.update(
+            url: appState.videoURL,
+            times: times,
+            maximumSize: FilmstripSizing.maximumSize(height: height),
+            focusTime: appState.currentTime
+        )
     }
 }
 
@@ -932,109 +866,35 @@ struct ThumbnailStripView: View {
 
 struct PreviewThumbnailStripView: View {
     @EnvironmentObject var appState: AppState
-    @State private var thumbnails: [(time: Double, image: NSImage)] = []
-    @State private var lastKeptRegionIds: [UUID] = []
-    @State private var lastGeneratedCount = 0
-    @State private var generationTask: Task<Void, Never>?
+    @StateObject private var loader = FilmstripLoader()
 
     let keptRegions: [Region]
     let previewDuration: Double
     let width: CGFloat
     let height: CGFloat
 
-    private let thumbnailWidth = ThumbnailLayout.targetWidth
-
     var body: some View {
-        let tileWidth = width / CGFloat(max(1, thumbnails.count))
-        HStack(spacing: 0) {
-            ForEach(thumbnails, id: \.time) { thumbnail in
-                Image(nsImage: thumbnail.image)
-                    .resizable()
-                    .aspectRatio(contentMode: .fill)
-                    .frame(width: tileWidth, height: height)
-                    .clipped()
-            }
-        }
-        // Same width clamp as ThumbnailStripView.
-        .frame(width: width, height: height, alignment: .leading)
-        .clipped()
-        .onAppear {
-            generateThumbnailsIfNeeded()
-        }
-        .onChange(of: keptRegions.map { $0.id }) { _, _ in
-            generateThumbnailsIfNeeded()
-        }
-        .onChange(of: width) { _, _ in
-            generateThumbnailsIfNeeded()
-        }
+        FilmstripTilesView(tiles: loader.tiles, width: width, height: height)
+            .onAppear(perform: reload)
+            .onChange(of: appState.videoURL) { _, _ in reload() }
+            .onChange(of: keptRegions) { _, _ in reload() }
+            .onChange(of: width) { _, _ in reload() }
+            .onChange(of: height) { _, _ in reload() }
     }
 
-    private func generateThumbnailsIfNeeded() {
-        guard let url = appState.videoURL else {
-            thumbnails = []
-            return
-        }
-
-        let currentIds = keptRegions.map { $0.id }
-        let idsChanged = currentIds != lastKeptRegionIds
-        let countChanged = ThumbnailLayout.count(for: width) != lastGeneratedCount
-        let needsData = thumbnails.isEmpty
-
-        guard idsChanged || countChanged || needsData else { return }
-
-        lastKeptRegionIds = currentIds
-        // Don't update lastGeneratedCount yet — only on successful completion
-        let capturedWidth = width
-
-        generateThumbnails(url: url, capturedWidth: capturedWidth)
-    }
-
-    private func generateThumbnails(url: URL, capturedWidth: CGFloat) {
-        generationTask?.cancel()
-
-        guard previewDuration > 0 else {
-            thumbnails = []
-            return
-        }
-
-        let asset = AVAsset(url: url)
-        let imageGenerator = AVAssetImageGenerator(asset: asset)
-        imageGenerator.appliesPreferredTrackTransform = true
-        imageGenerator.maximumSize = CGSize(width: thumbnailWidth * 2, height: height * 2)
-
-        let numberOfThumbnails = ThumbnailLayout.count(for: capturedWidth)
-        guard numberOfThumbnails > 0 else { return }
-
-        let interval = previewDuration / Double(numberOfThumbnails)
-
-        generationTask = Task {
-            var newThumbnails: [(time: Double, image: NSImage)] = []
-
-            for i in 0..<numberOfThumbnails {
-                if Task.isCancelled { return }
-
-                // Calculate preview time, then convert to source time
-                let previewTime = Double(i) * interval + interval / 2
-                let sourceTime = appState.convertFromPreviewTime(previewTime)
-                let cmTime = CMTime(seconds: sourceTime, preferredTimescale: 600)
-
-                do {
-                    let (cgImage, _) = try await imageGenerator.image(at: cmTime)
-                    let nsImage = NSImage(cgImage: cgImage, size: NSSize(width: thumbnailWidth, height: height))
-                    newThumbnails.append((time: previewTime, image: nsImage))
-                } catch {
-                    let placeholder = NSImage(size: NSSize(width: thumbnailWidth, height: height))
-                    newThumbnails.append((time: previewTime, image: placeholder))
-                }
-            }
-
-            if !Task.isCancelled {
-                await MainActor.run {
-                    self.thumbnails = newThumbnails
-                    self.lastGeneratedCount = numberOfThumbnails
-                }
-            }
-        }
+    private func reload() {
+        // Evenly spaced along the collapsed timeline, mapped back to the
+        // source times they show
+        let times = FilmstripSizing.tileTimes(
+            count: ThumbnailLayout.count(for: width),
+            duration: previewDuration
+        ).map { appState.convertFromPreviewTime($0) }
+        loader.update(
+            url: appState.videoURL,
+            times: times,
+            maximumSize: FilmstripSizing.maximumSize(height: height),
+            focusTime: appState.currentTime
+        )
     }
 }
 

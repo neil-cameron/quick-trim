@@ -82,6 +82,9 @@ class AppState: ObservableObject {
     // UI state
     @Published var isExporting: Bool = false
     @Published var exportProgress: Double = 0
+    /// Cancel was pressed; the export is winding down.
+    @Published var isCancellingExport: Bool = false
+    private var exportTask: Task<Void, Never>?
 
     // Export options
     @Published var exportRemoveAudio: Bool = false
@@ -116,14 +119,17 @@ class AppState: ObservableObject {
     private var undoStack: [RegionState] = []
     private var redoStack: [RegionState] = []
 
-    /// Regions as of the last successful export (nil if never exported).
-    private var exportedRegions: [Region]?
-
-    /// True if the user has created trim regions (more than the initial
-    /// single region) that haven't been exported as they currently stand.
-    var hasUserCreatedRegions: Bool {
-        videoURL != nil && regions.count > 1 && regions != exportedRegions
-    }
+    // Session persistence (see TrimSession.swift). Each file's markers,
+    // crop, playhead and zoom are saved as you work and restored on reopen.
+    /// True once the open file's regions are set up; nothing is saved before
+    /// then, so a half-loaded file can never overwrite its saved session.
+    private var sessionReady = false
+    private var sessionFileSize: Int64?
+    /// Where the session was found if the file has since moved (that old
+    /// entry is replaced on the next save).
+    private var sessionPreviousPath: String?
+    private var lastSavedSession: TrimSession?
+    private var autosaveCancellable: AnyCancellable?
 
     var canExport: Bool {
         guard videoURL != nil, !regions.isEmpty else { return false }
@@ -153,7 +159,21 @@ class AppState: ObservableObject {
     // observer has caught up to the actual seek position.
     private var safePlaybackStartTime: Double?
 
-    init() {}
+    init() {
+        // Save a moment after editing, seeking or playback settles
+        let changes: [AnyPublisher<Void, Never>] = [
+            $regions.map { _ in () }.eraseToAnyPublisher(),
+            $cropLeft.map { _ in () }.eraseToAnyPublisher(),
+            $cropTop.map { _ in () }.eraseToAnyPublisher(),
+            $cropRight.map { _ in () }.eraseToAnyPublisher(),
+            $cropBottom.map { _ in () }.eraseToAnyPublisher(),
+            $timelineZoom.map { _ in () }.eraseToAnyPublisher(),
+            $currentTime.map { _ in () }.eraseToAnyPublisher(),
+        ]
+        autosaveCancellable = Publishers.MergeMany(changes)
+            .debounce(for: .seconds(1), scheduler: DispatchQueue.main)
+            .sink { [weak self] in self?.saveSession() }
+    }
 
     deinit {
         cleanUp()
@@ -217,10 +237,9 @@ class AppState: ObservableObject {
                     return
                 }
 
-                // Initialize with single region covering entire media
-                self.regions = [Region(startTime: 0, endTime: self.duration)]
-                self.undoStack = []
-                self.redoStack = []
+                // Pick up where you left off, or start with a single region
+                // covering the entire media
+                self.restoreSession(for: url)
 
             } catch {
                 guard self.videoURL == url else { return }
@@ -264,6 +283,13 @@ class AppState: ObservableObject {
     }
 
     func cleanUp() {
+        // Save the outgoing file's state before it's cleared
+        saveSession()
+        sessionReady = false
+        sessionFileSize = nil
+        sessionPreviousPath = nil
+        lastSavedSession = nil
+
         if let observer = timeObserver {
             player?.removeTimeObserver(observer)
             timeObserver = nil
@@ -291,7 +317,6 @@ class AppState: ObservableObject {
         regions = []
         undoStack = []
         redoStack = []
-        exportedRegions = nil
         cancellables.removeAll()
 
         // Transient playback state from the previous file (e.g. a pending
@@ -302,6 +327,102 @@ class AppState: ObservableObject {
         isSkimming = false
         pendingSeekTime = nil
         safePlaybackStartTime = nil
+    }
+
+    // MARK: - Session Persistence
+
+    /// Restores the file's saved session if there is a valid one, otherwise
+    /// starts fresh. Called once the duration and tracks are known.
+    private func restoreSession(for url: URL) {
+        let freshRegions = [Region(startTime: 0, endTime: duration)]
+        undoStack = []
+        redoStack = []
+        sessionFileSize = SessionStore.fileSize(of: url)
+
+        guard let session = SessionStore.shared.session(for: url, duration: duration),
+              let restored = session.validatedRegions(forDuration: duration) else {
+            regions = freshRegions
+            sessionReady = true
+            return
+        }
+
+        regions = restored
+        // ⌘Z right after opening goes back to a clean slate
+        if restored.count > 1 || restored.contains(where: { $0.isBinned }) {
+            undoStack = [RegionState(regions: freshRegions)]
+        }
+
+        let crop = session.crop
+        let width = Int(videoNativeSize.width)
+        let height = Int(videoNativeSize.height)
+        if !isAudioOnly, width > 0, height > 0,
+           min(crop.left, crop.top, crop.right, crop.bottom) >= 0,
+           crop.left + crop.right < width, crop.top + crop.bottom < height {
+            cropLeft = crop.left
+            cropTop = crop.top
+            cropRight = crop.right
+            cropBottom = crop.bottom
+        }
+
+        if session.playhead > 0, session.playhead < duration {
+            restorePlayhead(to: session.playhead)
+        }
+        if session.zoom.isFinite {
+            timelineZoom = min(max(session.zoom, 1.0), Self.maxTimelineZoom)
+        }
+
+        let path = SessionStore.canonicalPath(for: url)
+        sessionPreviousPath = session.path != path ? session.path : nil
+        lastSavedSession = sessionPreviousPath == nil ? session : nil
+        sessionReady = true
+    }
+
+    /// Seeks to a restored playhead once the player can seek. (The
+    /// subscription lives in `cancellables`, so it's dropped if another file
+    /// is opened first.)
+    private func restorePlayhead(to time: Double) {
+        currentTime = time
+        guard let item = player?.currentItem else { return }
+        if item.status == .readyToPlay {
+            seek(to: time)
+            return
+        }
+        item.publisher(for: \.status)
+            .receive(on: DispatchQueue.main)
+            .first { $0 == .readyToPlay }
+            .sink { [weak self] _ in
+                self?.seek(to: time)
+            }
+            .store(in: &cancellables)
+    }
+
+    /// Saves the open file's state (no-op until it has finished loading, or
+    /// if nothing changed since the last save).
+    func saveSession() {
+        guard sessionReady, let url = videoURL, duration > 0, !regions.isEmpty else { return }
+
+        let session = TrimSession(
+            path: SessionStore.canonicalPath(for: url),
+            fileSize: sessionFileSize,
+            duration: duration,
+            regions: regions
+                .sorted { $0.startTime < $1.startTime }
+                .map { TrimSession.StoredRegion(start: $0.startTime, end: $0.endTime, binned: $0.isBinned) },
+            crop: TrimSession.Crop(left: cropLeft, top: cropTop, right: cropRight, bottom: cropBottom),
+            playhead: currentTime,
+            zoom: timelineZoom,
+            savedAt: Date()
+        )
+
+        if let last = lastSavedSession {
+            var unchanged = session
+            unchanged.savedAt = last.savedAt
+            if unchanged == last { return }
+        }
+
+        SessionStore.shared.save(session, previousPath: sessionPreviousPath)
+        sessionPreviousPath = nil
+        lastSavedSession = session
     }
 
     // MARK: - Region Management
@@ -684,7 +805,7 @@ class AppState: ObservableObject {
     }
 
     func exportVideo() {
-        guard let sourceURL = videoURL, canExport else { return }
+        guard !isExporting, let sourceURL = videoURL, canExport else { return }
 
         let keptRegions = regions.filter { !$0.isBinned }
         guard !keptRegions.isEmpty else { return }
@@ -742,8 +863,8 @@ class AppState: ObservableObject {
         }
 
         isExporting = true
+        isCancellingExport = false
         exportProgress = 0
-        let regionsAtExport = regions
 
         let options = ExportOptions(
             removeAudio: exportRemoveAudio,
@@ -755,7 +876,7 @@ class AppState: ObservableObject {
             videoSize: videoNativeSize
         )
 
-        Task.detached { [weak self] in
+        exportTask = Task.detached { [weak self] in
             guard let self = self else { return }
             do {
                 let resultURL = try await VideoExporter.export(
@@ -772,6 +893,8 @@ class AppState: ObservableObject {
 
                 await MainActor.run {
                     self.isExporting = false
+                    self.isCancellingExport = false
+                    self.exportTask = nil
                     self.exportProgress = 1.0
 
                     // Show success alert
@@ -782,18 +905,20 @@ class AppState: ObservableObject {
                     alert.addButton(withTitle: "OK")
                     alert.addButton(withTitle: "Show in Finder")
 
-                    // Remember what was exported so quitting doesn't warn about
-                    // "unsaved" regions that are already in the exported file.
-                    // (Undo history is kept — you may want to tweak and re-export.)
-                    self.exportedRegions = regionsAtExport
-
                     if alert.runModal() == .alertSecondButtonReturn {
                         NSWorkspace.shared.selectFile(resultURL.path, inFileViewerRootedAtPath: "")
                     }
                 }
             } catch {
+                let wasCancelled = error is CancellationError || Task.isCancelled
                 await MainActor.run {
                     self.isExporting = false
+                    self.isCancellingExport = false
+                    self.exportTask = nil
+                    self.exportProgress = 0
+
+                    // Cancelling is the user's choice, not a failure
+                    if wasCancelled { return }
 
                     let alert = NSAlert()
                     alert.messageText = "Export Failed"
@@ -805,6 +930,16 @@ class AppState: ObservableObject {
         }
     }
 
+}
+
+extension AppState {
+    /// Stops the export in progress. The partial file is deleted and no
+    /// alert is shown; `isExporting` turns false once it has wound down.
+    func cancelExport() {
+        guard isExporting, let exportTask, !isCancellingExport else { return }
+        isCancellingExport = true
+        exportTask.cancel()
+    }
 }
 
 struct RegionState {

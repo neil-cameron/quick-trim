@@ -78,14 +78,25 @@ class VideoExporter {
         // Load source asset
         let sourceAsset = AVURLAsset(url: sourceURL)
 
-        // Try to use AVAssetExportSession with passthrough for near-lossless export
-        let success = try await exportWithComposition(
-            sourceAsset: sourceAsset,
-            regions: sortedRegions,
-            outputURL: outputURL,
-            options: options,
-            progressHandler: progressHandler
-        )
+        // Try to use AVAssetExportSession with passthrough for near-lossless export.
+        // A failed or cancelled export leaves a partial file behind; remove it
+        // (the user already agreed to replace whatever was there before).
+        let success: Bool
+        do {
+            success = try await exportWithComposition(
+                sourceAsset: sourceAsset,
+                regions: sortedRegions,
+                outputURL: outputURL,
+                options: options,
+                progressHandler: progressHandler
+            )
+        } catch {
+            try? FileManager.default.removeItem(at: outputURL)
+            // However the cancellation surfaced (an asset load or the
+            // session), report it as a cancellation, not a failure
+            if Task.isCancelled { throw CancellationError() }
+            throw error
+        }
 
         if success {
             return outputURL
@@ -245,28 +256,15 @@ class VideoExporter {
             exportSession.outputFileType = outputFileType
             exportSession.shouldOptimizeForNetworkUse = false
 
-            // Monitor progress in background
-            let progressTask = Task.detached {
-                while !Task.isCancelled {
-                    let progress = exportSession.progress
-                    await MainActor.run {
-                        progressHandler(Double(progress))
-                    }
-                    try? await Task.sleep(nanoseconds: 100_000_000) // 0.1 seconds
-                }
-            }
-
-            // Export
-            await exportSession.export()
-
-            // Stop progress monitoring
-            progressTask.cancel()
+            try await run(exportSession, progressHandler: progressHandler)
 
             switch exportSession.status {
             case .completed:
                 await MainActor.run { progressHandler(1.0) }
                 return true
             case .failed:
+                // Cancelling can surface as a failure; don't start a re-encode
+                try Task.checkCancellation()
                 // If passthrough failed, try high quality encoding
                 try? FileManager.default.removeItem(at: outputURL)
                 return try await exportWithHighQuality(
@@ -276,7 +274,7 @@ class VideoExporter {
                     progressHandler: progressHandler
                 )
             case .cancelled:
-                throw ExportError.exportFailed("Export was cancelled")
+                throw CancellationError()
             default:
                 throw ExportError.exportFailed("Unexpected export status: \(exportSession.status.rawValue)")
             }
@@ -363,6 +361,35 @@ class VideoExporter {
         exportSession.shouldOptimizeForNetworkUse = false
         exportSession.videoComposition = videoComposition
 
+        try await run(exportSession, progressHandler: progressHandler)
+
+        switch exportSession.status {
+        case .completed:
+            await MainActor.run { progressHandler(1.0) }
+            return true
+        case .failed:
+            try Task.checkCancellation()
+            if let error = exportSession.error {
+                throw ExportError.exportFailed(error.localizedDescription)
+            }
+            throw ExportError.exportFailed("Unknown error")
+        case .cancelled:
+            throw CancellationError()
+        default:
+            throw ExportError.exportFailed("Unexpected export status: \(exportSession.status.rawValue)")
+        }
+    }
+
+    /// Runs an export session to completion while reporting its progress.
+    /// Cancelling the calling task cancels the session (it then finishes
+    /// with status `.cancelled`).
+    private static func run(
+        _ exportSession: AVAssetExportSession,
+        progressHandler: @escaping @Sendable (Double) -> Void
+    ) async throws {
+        // Don't start a session for an export that was already cancelled
+        try Task.checkCancellation()
+
         // Monitor progress in background
         let progressTask = Task.detached {
             while !Task.isCancelled {
@@ -374,26 +401,13 @@ class VideoExporter {
             }
         }
 
-        // Export
-        await exportSession.export()
-
-        // Stop progress monitoring
-        progressTask.cancel()
-
-        switch exportSession.status {
-        case .completed:
-            await MainActor.run { progressHandler(1.0) }
-            return true
-        case .failed:
-            if let error = exportSession.error {
-                throw ExportError.exportFailed(error.localizedDescription)
-            }
-            throw ExportError.exportFailed("Unknown error")
-        case .cancelled:
-            throw ExportError.exportFailed("Export was cancelled")
-        default:
-            throw ExportError.exportFailed("Unexpected export status: \(exportSession.status.rawValue)")
+        await withTaskCancellationHandler {
+            await exportSession.export()
+        } onCancel: {
+            exportSession.cancelExport()
         }
+
+        progressTask.cancel()
     }
 
 }

@@ -44,8 +44,8 @@ struct QuickTrimApp: App {
                 .keyboardShortcut("e", modifiers: [.command, .shift])
             }
 
-            // Close / Close All go through WindowCloseGuard so unexported
-            // regions aren't lost silently (⌘W used to close without asking).
+            // Close / Close All go through WindowCloseGuard, which saves the
+            // window's session and asks before stopping an export.
             CommandGroup(replacing: .saveItem) {
                 Button("Close") {
                     if let window = NSApp.keyWindow {
@@ -273,6 +273,14 @@ class WindowManager {
         openNewWindow()
     }
 
+    /// The AppState of every open document window.
+    static func allAppStates() -> [AppState] {
+        NSApp.windows.compactMap { window in
+            guard let contentView = window.contentView else { return nil }
+            return DocumentHostingView.find(in: contentView)?.appState
+        }
+    }
+
     /// Finds an already-open window whose document is blank (no video loaded).
     static func findBlankAppState() -> AppState? {
         for window in NSApp.windows {
@@ -289,7 +297,9 @@ class WindowManager {
 
 // MARK: - Window Close Guard
 
-/// Confirms before closing a window whose trim regions haven't been exported.
+/// Closes a document window: saves its session (markers, crop, playhead —
+/// they come back when the file is reopened, so closing never loses work)
+/// and asks first if an export is running, since closing stops it.
 ///
 /// SwiftUI owns each window's delegate, so rather than replacing it (which can
 /// break SwiftUI's window management) the two real close routes — the title
@@ -303,20 +313,31 @@ enum WindowCloseGuard {
             return
         }
 
-        guard let appState = hostingView.appState, appState.hasUserCreatedRegions else {
+        guard let appState = hostingView.appState else {
             window.close()
             return
         }
 
+        guard appState.isExporting else {
+            appState.saveSession()
+            window.close()
+            return
+        }
+
+        // Already asking (e.g. Close All while this window's sheet is up)
+        guard window.attachedSheet == nil else { return }
+
         let name = appState.videoURL?.lastPathComponent ?? "this file"
         let alert = NSAlert()
-        alert.messageText = "Close Without Exporting?"
-        alert.informativeText = "Your trim regions for \u{201C}\(name)\u{201D} haven't been exported and will be lost."
+        alert.messageText = "Stop Exporting?"
+        alert.informativeText = "\u{201C}\(name)\u{201D} is still exporting. Closing the window stops the export and deletes the unfinished file."
         alert.alertStyle = .warning
-        alert.addButton(withTitle: "Close")
-        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: "Stop Export and Close")
+        alert.addButton(withTitle: "Keep Exporting")
         alert.beginSheetModal(for: window) { response in
             if response == .alertFirstButtonReturn {
+                appState.cancelExport()
+                appState.saveSession()
                 // close(), not performClose(): skips re-asking, and avoids any
                 // chance of re-entering this guard via the close button
                 window.close()
@@ -450,33 +471,43 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         return false
     }
 
+    /// Every window's session is saved as you work, so quitting only needs
+    /// to ask when an export is still running.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        // Check if any window has unsaved changes
-        let hasUnsavedChanges = NSApp.windows.contains { window in
-            guard let contentView = window.contentView,
-                  let hostingView = DocumentHostingView.find(in: contentView),
-                  let appState = hostingView.appState else {
-                return false
-            }
-            return appState.hasUserCreatedRegions
-        }
-
-        guard hasUnsavedChanges else {
+        let exporting = WindowManager.allAppStates().filter { $0.isExporting }
+        guard !exporting.isEmpty else {
             return .terminateNow
         }
 
-        // Show a single confirmation for all unsaved work
         let alert = NSAlert()
-        alert.messageText = "Unsaved Changes"
-        alert.informativeText = "You have windows with unsaved trim regions. Are you sure you want to quit?"
+        alert.messageText = "Stop Exporting and Quit?"
+        alert.informativeText = exporting.count == 1
+            ? "An export is still in progress. Quitting stops it and deletes the unfinished file."
+            : "\(exporting.count) exports are still in progress. Quitting stops them and deletes the unfinished files."
         alert.alertStyle = .warning
-        alert.addButton(withTitle: "Quit Without Saving")
+        alert.addButton(withTitle: "Stop Export and Quit")
         alert.addButton(withTitle: "Cancel")
 
-        if alert.runModal() == .alertFirstButtonReturn {
-            return .terminateNow
-        } else {
+        guard alert.runModal() == .alertFirstButtonReturn else {
             return .terminateCancel
+        }
+
+        // Let the exports wind down (they delete their partial files) before
+        // quitting; give up waiting after a few seconds.
+        exporting.forEach { $0.cancelExport() }
+        Task { @MainActor in
+            let deadline = Date().addingTimeInterval(5)
+            while exporting.contains(where: { $0.isExporting }), Date() < deadline {
+                try? await Task.sleep(nanoseconds: 50_000_000)
+            }
+            NSApp.reply(toApplicationShouldTerminate: true)
+        }
+        return .terminateLater
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        for appState in WindowManager.allAppStates() {
+            appState.saveSession()
         }
     }
 }

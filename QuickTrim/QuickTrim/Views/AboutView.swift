@@ -22,15 +22,9 @@ enum AppInfo {
         return "Version \(short) (\(build))"
     }
 
-    /// The app icon with transparent corners. The AppIcon PNGs have their
-    /// dark background baked in, which shows as a black square outside the
-    /// Dock; this cut-out (also used by the Help pages) doesn't.
+    /// The app icon (transparent corners, with its own soft shadow).
     static var icon: NSImage {
-        if let url = Bundle.main.url(forResource: "icon", withExtension: "png", subdirectory: "Help"),
-           let image = NSImage(contentsOf: url) {
-            return image
-        }
-        return NSApp.applicationIconImage
+        NSApp.applicationIconImage
     }
 }
 
@@ -39,16 +33,18 @@ enum AppInfo {
 struct AboutView: View {
     var body: some View {
         VStack(spacing: 0) {
+            // The icon's artwork fills about 80% of its canvas (Apple's icon
+            // grid), so a 136pt image shows a ~110pt tile; the padding
+            // allows for the transparent margin.
             Image(nsImage: AppInfo.icon)
                 .resizable()
                 .interpolation(.high)
-                .frame(width: 112, height: 112)
-                .shadow(color: .black.opacity(0.18), radius: 8, y: 4)
-                .padding(.top, 34)
+                .frame(width: 136, height: 136)
+                .padding(.top, 22)
 
             Text(AppInfo.name)
                 .font(.system(size: 26, weight: .semibold))
-                .padding(.top, 14)
+                .padding(.top, 2)
 
             Text(AppInfo.version)
                 .font(.system(size: 11))

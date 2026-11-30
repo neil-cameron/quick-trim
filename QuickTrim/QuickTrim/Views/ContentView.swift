@@ -30,7 +30,11 @@ struct ContentView: View {
             }
 
             if appState.isExporting {
-                ExportProgressOverlay(progress: appState.exportProgress)
+                ExportProgressOverlay(
+                    progress: appState.exportProgress,
+                    isCancelling: appState.isCancellingExport,
+                    onCancel: appState.cancelExport
+                )
             }
 
         }
@@ -113,6 +117,8 @@ struct DropZoneView: View {
 
 struct ExportProgressOverlay: View {
     let progress: Double
+    var isCancelling: Bool = false
+    var onCancel: () -> Void = {}
 
     var body: some View {
         ZStack {
@@ -120,15 +126,21 @@ struct ExportProgressOverlay: View {
                 .ignoresSafeArea()
 
             VStack(spacing: 16) {
-                Text("Exporting...")
+                Text(isCancelling ? "Cancelling\u{2026}" : "Exporting\u{2026}")
                     .font(.headline)
 
-                ProgressView(value: progress)
+                ProgressView(value: min(max(progress, 0), 1))
                     .frame(width: 200)
 
-                Text("\(Int(progress * 100))%")
+                Text("\(Int(min(max(progress, 0), 1) * 100))%")
                     .font(.caption)
                     .foregroundColor(.secondary)
+                    .monospacedDigit()
+
+                // Esc also cancels
+                Button("Cancel", action: onCancel)
+                    .keyboardShortcut(.cancelAction)
+                    .disabled(isCancelling)
             }
             .padding(30)
             .background(
