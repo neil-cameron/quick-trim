@@ -128,4 +128,30 @@ final class SessionRestoreTests: XCTestCase {
         }
         state.cleanUp()
     }
+
+    func testRegionNamesAreRestoredWhenAFileIsReopened() async throws {
+        let url = try makeAudio()
+        let first = await open(url)
+        first.currentTime = 2
+        first.markTrim()
+        first.renameRegion(first.regions[1], to: "Verse")
+        first.cleanUp()
+
+        let second = await open(url)
+        XCTAssertEqual(second.regions.map(\.name), [nil, "Verse"])
+        second.cleanUp()
+    }
+
+    func testANamedButUncutFileIsRestored() async throws {
+        let url = try makeAudio()
+        let first = await open(url)
+        first.renameRegion(first.regions[0], to: "Keep all")
+        first.cleanUp()
+
+        let second = await open(url)
+        XCTAssertEqual(second.regions.map(\.name), ["Keep all"])
+        second.undo()
+        XCTAssertNil(second.regions[0].name, "⌘Z after opening goes back to a clean slate")
+        second.cleanUp()
+    }
 }

@@ -6,9 +6,10 @@ QuickTrim is a lightweight macOS app for fast, region-based trimming of video an
 - Drop a media file or open one from Finder.
 - Mark trim points to split the timeline into regions.
 - Bin regions you want removed; kept regions export in order.
+- Click a region's name in the Regions list to rename it (Return or click away saves, Esc cancels).
 - Preview the export timeline.
 - Export video or audio with a simple save dialog and progress overlay (cancel any time with `Esc`).
-- Remembers every file you open: markers, binned regions, crop, playhead and zoom come back when you reopen it, so there's nothing to save.
+- Remembers every file you open: markers, binned regions, region names, crop, playhead and zoom come back when you reopen it, so there's nothing to save.
 
 ## How to use
 1. Launch the app and drop a video/audio file.

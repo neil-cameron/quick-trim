@@ -17,6 +17,8 @@ struct TrimSession: Codable, Equatable {
         var start: Double
         var end: Double
         var binned: Bool
+        /// Absent in sessions saved before regions could be named.
+        var name: String? = nil
     }
 
     struct Crop: Codable, Equatable {
@@ -72,15 +74,16 @@ struct TrimSession: Codable, Equatable {
             let start = index == 0 ? 0 : result[index - 1].endTime
             let end = index == sorted.count - 1 ? currentDuration : stored.end
             guard end > start else { return nil }
-            result.append(Region(startTime: start, endTime: end, isBinned: stored.binned))
+            result.append(Region(startTime: start, endTime: end, isBinned: stored.binned,
+                                 name: stored.name.flatMap(Region.cleanedName)))
         }
         return result
     }
 
-    /// True if this is just the untouched starting state (one kept region,
-    /// no crop): nothing worth offering to undo back from.
+    /// False if this is just the untouched starting state (one kept,
+    /// unnamed region, no crop): nothing worth offering to undo back from.
     var hasEdits: Bool {
-        regions.count > 1 || regions.contains { $0.binned } || crop != Crop()
+        regions.count > 1 || regions.contains { $0.binned || $0.name != nil } || crop != Crop()
     }
 }
 

@@ -130,6 +130,7 @@ struct RegionRowView: View {
     let isRemoveModeEnabled: Bool
 
     @State private var thumbnail: NSImage?
+    @State private var isEditingName = false
 
     private var isCurrentRegion: Bool {
         appState.currentRegionID == region.id
@@ -187,10 +188,7 @@ struct RegionRowView: View {
 
             // Region info
             VStack(alignment: .leading, spacing: 4) {
-                Text("Region \(index + 1)")
-                    .font(.caption)
-                    .fontWeight(.medium)
-                    .foregroundColor(region.isBinned ? .secondary : .primary)
+                nameView
 
                 Text(formatTimeRange())
                     .font(.system(.caption2, design: .monospaced))
@@ -201,8 +199,9 @@ struct RegionRowView: View {
                     .foregroundColor(.secondary)
             }
             .strikethrough(region.isBinned, color: .red)
-
-            Spacer()
+            // Takes the room up to the trash button, so a long name is cut
+            // off with "…" there instead of wrapping
+            .frame(maxWidth: .infinity, alignment: .leading)
 
             // Bin toggle button, or start-marker removal while Option is held.
             Button(action: {
@@ -233,6 +232,37 @@ struct RegionRowView: View {
         .onTapGesture {
             // Seek to start of region when clicked
             appState.seek(to: region.startTime)
+        }
+    }
+
+    private var defaultName: String {
+        "Region \(index + 1)"
+    }
+
+    /// The region's name; click it to rename it in place.
+    @ViewBuilder
+    private var nameView: some View {
+        if isEditingName {
+            RegionNameField(text: region.name ?? defaultName) { text in
+                isEditingName = false
+                guard let text else { return }  // Esc
+                // Confirming the untouched default doesn't pin it as a name
+                if region.name == nil, Region.cleanedName(text) == defaultName { return }
+                appState.renameRegion(region, to: text)
+            }
+            .frame(maxWidth: .infinity)
+        } else {
+            Text(region.name ?? defaultName)
+                .font(.caption)
+                .fontWeight(.medium)
+                .foregroundColor(region.isBinned ? .secondary : .primary)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                // Only the name itself starts a rename; the rest of the row
+                // still jumps to the region
+                .contentShape(Rectangle())
+                .onTapGesture { isEditingName = true }
+                .help(region.name ?? "Click to rename")
         }
     }
 
@@ -346,6 +376,132 @@ struct RegionRowView: View {
             } catch {
                 print("Failed to generate thumbnail: \(error)")
             }
+        }
+    }
+}
+
+// MARK: - Region Name Field
+
+/// A one-line text field for renaming a region in place. It takes focus with
+/// all its text selected, so typing replaces the name. Enter or clicking
+/// anywhere else saves; Esc cancels. A long name scrolls inside the field.
+/// `onEnd` gets the typed text, or nil if cancelled, exactly once.
+struct RegionNameField: NSViewRepresentable {
+    let text: String
+    let onEnd: (String?) -> Void
+
+    func makeNSView(context: Context) -> NSTextField {
+        let field = NSTextField(string: text)
+        field.delegate = context.coordinator
+        field.font = NSFont.systemFont(
+            ofSize: NSFont.preferredFont(forTextStyle: .caption1).pointSize,
+            weight: .medium
+        )
+        // Finder-style rename field: plain background and a focus ring
+        field.isBezeled = false
+        field.isBordered = false
+        field.drawsBackground = true
+        field.backgroundColor = .textBackgroundColor
+        field.focusRingType = .exterior
+        field.usesSingleLineMode = true
+        field.maximumNumberOfLines = 1
+        field.lineBreakMode = .byClipping
+        field.cell?.wraps = false
+        field.cell?.isScrollable = true
+        field.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+
+        context.coordinator.onEnd = onEnd
+        context.coordinator.beginEditing(field)
+        return field
+    }
+
+    func updateNSView(_ nsView: NSTextField, context: Context) {
+        context.coordinator.onEnd = onEnd
+    }
+
+    static func dismantleNSView(_ nsView: NSTextField, coordinator: Coordinator) {
+        // Removed while still editing (e.g. scrolled away or the window
+        // closed): keep what was typed. Deferred, as this runs mid-update.
+        coordinator.finish(with: nsView.stringValue, deferred: true)
+    }
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator()
+    }
+
+    final class Coordinator: NSObject, NSTextFieldDelegate {
+        var onEnd: ((String?) -> Void)?
+        private var isFinished = false
+        private var mouseMonitor: Any?
+
+        deinit {
+            removeMonitor()
+        }
+
+        func beginEditing(_ field: NSTextField) {
+            // Wait until the field is in the window
+            DispatchQueue.main.async { [weak self, weak field] in
+                guard let self, let field, !self.isFinished, let window = field.window else { return }
+                window.makeFirstResponder(field)
+                field.currentEditor()?.selectAll(nil)
+                self.watchForClicksOutside(field)
+            }
+        }
+
+        /// Clicking elsewhere in the window doesn't always take focus from a
+        /// text field in SwiftUI, so watch for it and save.
+        private func watchForClicksOutside(_ field: NSTextField) {
+            mouseMonitor = NSEvent.addLocalMonitorForEvents(
+                matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]
+            ) { [weak self, weak field] event in
+                guard let self, let field else { return event }
+                let point = field.convert(event.locationInWindow, from: nil)
+                if event.window !== field.window || !field.bounds.contains(point) {
+                    self.finish(with: field.stringValue)
+                    field.window?.makeFirstResponder(nil)
+                }
+                return event  // the click still does whatever it was for
+            }
+        }
+
+        private func removeMonitor() {
+            if let mouseMonitor {
+                NSEvent.removeMonitor(mouseMonitor)
+                self.mouseMonitor = nil
+            }
+        }
+
+        func finish(with text: String?, deferred: Bool = false) {
+            guard !isFinished else { return }
+            isFinished = true
+            removeMonitor()
+            guard let onEnd else { return }
+            if deferred {
+                DispatchQueue.main.async { onEnd(text) }
+            } else {
+                onEnd(text)
+            }
+        }
+
+        func controlTextDidEndEditing(_ obj: Notification) {
+            guard let field = obj.object as? NSTextField else { return }
+            finish(with: field.stringValue)
+        }
+
+        func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
+            guard let field = control as? NSTextField else { return false }
+            if commandSelector == #selector(NSResponder.insertNewline(_:)) {
+                finish(with: field.stringValue)
+                field.window?.makeFirstResponder(nil)
+                return true
+            }
+            if commandSelector == #selector(NSResponder.cancelOperation(_:)) {
+                finish(with: nil)
+                field.window?.makeFirstResponder(nil)
+                return true
+            }
+            return false
         }
     }
 }

@@ -348,7 +348,7 @@ class AppState: ObservableObject {
 
         regions = restored
         // ⌘Z right after opening goes back to a clean slate
-        if restored.count > 1 || restored.contains(where: { $0.isBinned }) {
+        if restored.count > 1 || restored.contains(where: { $0.isBinned || $0.name != nil }) {
             undoStack = [RegionState(regions: freshRegions)]
         }
 
@@ -407,7 +407,8 @@ class AppState: ObservableObject {
             duration: duration,
             regions: regions
                 .sorted { $0.startTime < $1.startTime }
-                .map { TrimSession.StoredRegion(start: $0.startTime, end: $0.endTime, binned: $0.isBinned) },
+                .map { TrimSession.StoredRegion(start: $0.startTime, end: $0.endTime,
+                                                binned: $0.isBinned, name: $0.name) },
             crop: TrimSession.Crop(left: cropLeft, top: cropTop, right: cropRight, bottom: cropBottom),
             playhead: currentTime,
             zoom: timelineZoom,
@@ -450,9 +451,11 @@ class AppState: ObservableObject {
 
         saveStateForUndo()
 
-        // Split the region at current time
-        let leftRegion = Region(startTime: region.startTime, endTime: currentTime, isBinned: region.isBinned)
-        let rightRegion = Region(startTime: currentTime, endTime: region.endTime, isBinned: region.isBinned)
+        // Split the region at current time; both halves keep its name
+        let leftRegion = Region(startTime: region.startTime, endTime: currentTime,
+                                isBinned: region.isBinned, name: region.name)
+        let rightRegion = Region(startTime: currentTime, endTime: region.endTime,
+                                 isBinned: region.isBinned, name: region.name)
 
         regions.remove(at: regionIndex)
         regions.insert(contentsOf: [leftRegion, rightRegion], at: regionIndex)
@@ -463,6 +466,16 @@ class AppState: ObservableObject {
 
         saveStateForUndo()
         regions[index].isBinned.toggle()
+    }
+
+    /// Renames a region. An empty name goes back to the numbered default.
+    func renameRegion(_ region: Region, to text: String) {
+        guard let index = regions.firstIndex(where: { $0.id == region.id }) else { return }
+        let name = Region.cleanedName(text)
+        guard regions[index].name != name else { return }
+
+        saveStateForUndo()
+        regions[index].name = name
     }
 
     func toggleBinForCurrentRegion() {
@@ -482,12 +495,14 @@ class AppState: ObservableObject {
 
         // The region is absorbed into the previous one, so the previous
         // region's kept/binned state wins (deleting the marker between a
-        // kept and a binned region must not bin the kept part).
+        // kept and a binned region must not bin the kept part). Its name
+        // wins too, unless only the absorbed region was named.
         let previousRegion = regions[index - 1]
         let mergedRegion = Region(
             startTime: previousRegion.startTime,
             endTime: regions[index].endTime,
-            isBinned: previousRegion.isBinned
+            isBinned: previousRegion.isBinned,
+            name: previousRegion.name ?? regions[index].name
         )
 
         regions.removeSubrange((index - 1)...index)

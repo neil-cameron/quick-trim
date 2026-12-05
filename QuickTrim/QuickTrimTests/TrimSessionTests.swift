@@ -168,4 +168,30 @@ final class TrimSessionTests: XCTestCase {
         store.save(future)
         XCTAssertNil(store.session(for: media, duration: 10))
     }
+
+    // MARK: Names
+
+    func testNamesAreRestoredAndTidied() throws {
+        var saved = session(regions: [(0, 4, false), (4, 10, true)])
+        saved.regions[0].name = "Intro"
+        saved.regions[1].name = "   "
+        let regions = try XCTUnwrap(saved.validatedRegions(forDuration: 10))
+        XCTAssertEqual(regions.map(\.name), ["Intro", nil])
+    }
+
+    func testANameAloneCountsAsAnEdit() {
+        var saved = session(regions: [(0, 10, false)])
+        saved.regions[0].name = "Whole thing"
+        XCTAssertTrue(saved.hasEdits)
+    }
+
+    func testSessionsSavedBeforeNamesStillLoad() throws {
+        let json = #"{"start":0,"end":10,"binned":false}"#
+        let region = try JSONDecoder().decode(TrimSession.StoredRegion.self, from: Data(json.utf8))
+        XCTAssertNil(region.name)
+
+        let unnamed = try JSONEncoder().encode(TrimSession.StoredRegion(start: 0, end: 1, binned: false))
+        XCTAssertFalse(String(decoding: unnamed, as: UTF8.self).contains("name"),
+                       "Unnamed regions are saved exactly as before")
+    }
 }

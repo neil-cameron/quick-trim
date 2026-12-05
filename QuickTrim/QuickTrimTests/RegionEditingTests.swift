@@ -184,4 +184,66 @@ final class RegionEditingTests: XCTestCase {
         XCTAssertFalse(state.canExport, "Everything binned")
         state.videoURL = nil
     }
+
+    // MARK: Naming
+
+    func testRenamingARegionIsTidiedAndUndoable() {
+        let state = makeState()
+        mark(state, at: 4)
+        state.renameRegion(state.regions[1], to: "  Chorus\nreprise ")
+        XCTAssertEqual(state.regions.map(\.name), [nil, "Chorus reprise"])
+
+        state.undo()
+        XCTAssertEqual(state.regions.map(\.name), [nil, nil])
+        state.redo()
+        XCTAssertEqual(state.regions[1].name, "Chorus reprise")
+    }
+
+    func testClearingANameGoesBackToTheDefault() {
+        let state = makeState()
+        state.renameRegion(state.regions[0], to: "Intro")
+        state.renameRegion(state.regions[0], to: "   ")
+        XCTAssertNil(state.regions[0].name)
+    }
+
+    func testRenamingToTheSameNameIsNotAnUndoStep() {
+        let state = makeState()
+        state.renameRegion(state.regions[0], to: "Intro")
+        state.renameRegion(state.regions[0], to: "Intro ")
+        state.undo()
+        XCTAssertNil(state.regions[0].name, "One undo removes the only rename")
+    }
+
+    func testSplittingANamedRegionKeepsTheNameOnBothHalves() {
+        let state = makeState()
+        state.renameRegion(state.regions[0], to: "Intro")
+        mark(state, at: 4)
+        XCTAssertEqual(state.regions.map(\.name), ["Intro", "Intro"])
+    }
+
+    func testMergingKeepsTheEarlierRegionsName() {
+        let state = makeState()
+        mark(state, at: 3, 6)
+        state.renameRegion(state.regions[0], to: "A")
+        state.renameRegion(state.regions[1], to: "B")
+        state.removeStartMarker(for: state.regions[1])
+        XCTAssertEqual(state.regions.map(\.name), ["A", nil])
+    }
+
+    func testMergingIntoAnUnnamedRegionKeepsTheOnlyName() {
+        let state = makeState()
+        mark(state, at: 3)
+        state.renameRegion(state.regions[1], to: "Outro")
+        state.removeStartMarker(for: state.regions[1])
+        XCTAssertEqual(state.regions.map(\.name), ["Outro"])
+    }
+
+    func testMovingAMarkerKeepsNames() {
+        let state = makeState()
+        mark(state, at: 4)
+        state.renameRegion(state.regions[0], to: "A")
+        state.beginMarkerDrag()
+        state.moveMarker(at: 0, to: 5)
+        XCTAssertEqual(state.regions.map(\.name), ["A", nil])
+    }
 }
