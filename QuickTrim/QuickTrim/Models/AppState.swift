@@ -94,6 +94,8 @@ class AppState: ObservableObject {
     @Published var isExporting: Bool = false
     @Published var exportProgress: Double = 0
     /// Cancel was pressed; the export is winding down.
+    /// File › Define Regions from VTT sheet.
+    @Published var isShowingVTTSheet = false
     @Published var isCancellingExport: Bool = false
     private var exportTask: Task<Void, Never>?
 
@@ -325,6 +327,7 @@ class AppState: ObservableObject {
         cropRight = 0
         cropBottom = 0
         isCropModeActive = false
+        isShowingVTTSheet = false
         regions = []
         undoStack = []
         redoStack = []
@@ -479,7 +482,20 @@ class AppState: ObservableObject {
         regions[index].isBinned.toggle()
     }
 
-    /// Renames a region. An empty name goes back to the numbered default.
+    /// Regions for the open file from VTT-style timestamp lines, or nil if
+    /// none of them can be used.
+    func vttPlan(for ranges: [KeepRange]) -> VTTRegions.Plan? {
+        VTTRegions.plan(for: ranges, duration: duration, minimumLength: 1.0 / frameRate)
+    }
+
+    /// Replaces every region with `plan`'s, as one undoable step.
+    func defineRegions(_ plan: VTTRegions.Plan) {
+        guard duration > 0, !plan.regions.isEmpty else { return }
+        saveStateForUndo()
+        regions = plan.regions
+    }
+
+        /// Renames a region. An empty name goes back to the numbered default.
     func renameRegion(_ region: Region, to text: String) {
         guard let index = regions.firstIndex(where: { $0.id == region.id }) else { return }
         let name = Region.cleanedName(text)

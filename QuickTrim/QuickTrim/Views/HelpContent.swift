@@ -108,6 +108,13 @@ enum HelpContent {
                 "Marking a cut inside a named region gives both halves its name. Removing a marker keeps the earlier region\u{2019}s name.",
                 "Names are saved with the file, and renaming can be undone with `\u{2318}Z`.",
             ]),
+                        .heading("Define regions from a VTT transcript", anchor: "vtt"),
+            .paragraph("If a transcript tells you which parts to keep, choose File > Define Regions from VTT\u{2026}, paste its timestamp lines and click Define Regions (or press `\u{2318}Return`). Each line becomes a kept region and everything between them is binned. Text after the times becomes the region\u{2019}s name; lines without any keep the numbered name."),
+            .bullets([
+                "Lines look like `00:01:15.200 --> 00:01:42.800 Opening remarks`. Hours can be left out, and other lines (such as `WEBVTT` or caption text) are skipped.",
+                "Times beyond the end of the file are ignored, and a region running past the end stops there.",
+                "If the file already has more than one region, QuickTrim asks before replacing them. `\u{2318}Z` brings them back.",
+            ]),
                         .heading("Preview what you\u{2019}ll export", anchor: "preview"),
             .paragraph("Click Preview or press `⌥⌘P`. The timeline collapses to show only kept regions, and playback skips everything you\u{2019}ve binned. The scissors timecode above the timeline always shows the trimmed length."),
             .heading("Undo and redo"),

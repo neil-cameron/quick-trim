@@ -38,6 +38,10 @@ struct QuickTrimApp: App {
             CommandGroup(after: .newItem) {
                 Divider()
 
+                DefineRegionsFromVTTButton()
+
+                Divider()
+
                 Button("Export") {
                     getFocusedAppState()?.exportVideo()
                 }
@@ -250,6 +254,20 @@ struct QuickTrimApp: App {
     }
 }
 
+/// File › Define Regions from VTT…, enabled when the front window has a
+/// file open.
+struct DefineRegionsFromVTTButton: View {
+    @FocusedObject private var appState: AppState?
+
+    var body: some View {
+        Button("Define Regions from VTT\u{2026}") {
+            appState?.isShowingVTTSheet = true
+        }
+        .disabled(appState == nil || appState?.videoURL == nil
+                  || (appState?.duration ?? 0) <= 0 || appState?.isExporting == true)
+    }
+}
+
 // Singleton to manage window creation from menu commands
 class WindowManager {
     static let shared = WindowManager()
@@ -385,6 +403,8 @@ struct DocumentWindowView: View {
     var body: some View {
         ContentView()
             .environmentObject(appState)
+            // Lets menu items (e.g. Define Regions from VTT) see this window's file
+            .focusedSceneObject(appState)
             .background(
                 DocumentHostingViewRepresentable(appState: appState)
             )

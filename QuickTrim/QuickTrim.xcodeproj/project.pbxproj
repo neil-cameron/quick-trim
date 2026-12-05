@@ -21,7 +21,9 @@
 		A1D00001263E8F5C00000001 /* WaveformRendererView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1D00002263E8F5C00000001 /* WaveformRendererView.swift */; };
 		A1F10001263E8F5C00000001 /* HelpCenter.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1F10002263E8F5C00000001 /* HelpCenter.swift */; };
 		A1F00001263E8F5C00000001 /* AboutView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1F00002263E8F5C00000001 /* AboutView.swift */; };
+		A1F60001263E8F5C00000001 /* VTTImportView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1F60002263E8F5C00000001 /* VTTImportView.swift */; };
 		A1F20001263E8F5C00000001 /* TrimSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1F20002263E8F5C00000001 /* TrimSession.swift */; };
+		A1F50001263E8F5C00000001 /* VTTRegions.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1F50002263E8F5C00000001 /* VTTRegions.swift */; };
 		A1F30001263E8F5C00000001 /* FilmstripLoader.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1F30002263E8F5C00000001 /* FilmstripLoader.swift */; };
 		A1F40001263E8F5C00000001 /* HelpContent.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1F40002263E8F5C00000001 /* HelpContent.swift */; };
 		B1000002263E8F5C00000001 /* TestSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000001263E8F5C00000001 /* TestSupport.swift */; };
@@ -32,9 +34,11 @@
 		B100000C263E8F5C00000001 /* WaveformGeneratorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B100000B263E8F5C00000001 /* WaveformGeneratorTests.swift */; };
 		B100000E263E8F5C00000001 /* HelpContentTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B100000D263E8F5C00000001 /* HelpContentTests.swift */; };
 		B1FFFF0000000000000000F2 /* PlayheadTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1FFFF0000000000000000F1 /* PlayheadTests.swift */; };
+		B1FFFF0000000000000000F4 /* VTTRegionsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1FFFF0000000000000000F3 /* VTTRegionsTests.swift */; };
 		B1000010263E8F5C00000001 /* FilmstripTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B100000F263E8F5C00000001 /* FilmstripTests.swift */; };
 		B1000011263E8F5C00000001 /* Region.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000A263E8F5C00000001 /* Region.swift */; };
 		B1000012263E8F5C00000001 /* TrimSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1F20002263E8F5C00000001 /* TrimSession.swift */; };
+		B1000040263E8F5C00000001 /* VTTRegions.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1F50002263E8F5C00000001 /* VTTRegions.swift */; };
 		B1000013263E8F5C00000001 /* AppState.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000008263E8F5C00000001 /* AppState.swift */; };
 		B1000014263E8F5C00000001 /* VideoExporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000012263E8F5C00000001 /* VideoExporter.swift */; };
 		B1000015263E8F5C00000001 /* WaveformGenerator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2898D8842F2CC48B003629FC /* WaveformGenerator.swift */; };
@@ -60,7 +64,9 @@
 		A1D00002263E8F5C00000001 /* WaveformRendererView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WaveformRendererView.swift; sourceTree = "<group>"; };
 		A1F10002263E8F5C00000001 /* HelpCenter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HelpCenter.swift; sourceTree = "<group>"; };
 		A1F00002263E8F5C00000001 /* AboutView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AboutView.swift; sourceTree = "<group>"; };
+		A1F60002263E8F5C00000001 /* VTTImportView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VTTImportView.swift; sourceTree = "<group>"; };
 		A1F20002263E8F5C00000001 /* TrimSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrimSession.swift; sourceTree = "<group>"; };
+		A1F50002263E8F5C00000001 /* VTTRegions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VTTRegions.swift; sourceTree = "<group>"; };
 		A1F30002263E8F5C00000001 /* FilmstripLoader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FilmstripLoader.swift; sourceTree = "<group>"; };
 		A1F40002263E8F5C00000001 /* HelpContent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HelpContent.swift; sourceTree = "<group>"; };
 		B1000001263E8F5C00000001 /* TestSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TestSupport.swift; sourceTree = "<group>"; };
@@ -71,6 +77,7 @@
 		B100000B263E8F5C00000001 /* WaveformGeneratorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WaveformGeneratorTests.swift; sourceTree = "<group>"; };
 		B100000D263E8F5C00000001 /* HelpContentTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HelpContentTests.swift; sourceTree = "<group>"; };
 		B1FFFF0000000000000000F1 /* PlayheadTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayheadTests.swift; sourceTree = "<group>"; };
+		B1FFFF0000000000000000F3 /* VTTRegionsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VTTRegionsTests.swift; sourceTree = "<group>"; };
 		B100000F263E8F5C00000001 /* FilmstripTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FilmstripTests.swift; sourceTree = "<group>"; };
 		B1000100263E8F5C00000001 /* QuickTrimTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = QuickTrimTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
@@ -136,6 +143,7 @@
 				A1D00002263E8F5C00000001 /* WaveformRendererView.swift */,
 				A1F30002263E8F5C00000001 /* FilmstripLoader.swift */,
 				A1F00002263E8F5C00000001 /* AboutView.swift */,
+				A1F60002263E8F5C00000001 /* VTTImportView.swift */,
 				A1F10002263E8F5C00000001 /* HelpCenter.swift */,
 				A1F40002263E8F5C00000001 /* HelpContent.swift */,
 			);
@@ -148,6 +156,7 @@
 				A1000008263E8F5C00000001 /* AppState.swift */,
 				A100000A263E8F5C00000001 /* Region.swift */,
 				A1F20002263E8F5C00000001 /* TrimSession.swift */,
+				A1F50002263E8F5C00000001 /* VTTRegions.swift */,
 			);
 			path = Models;
 			sourceTree = "<group>";
@@ -172,6 +181,7 @@
 				B100000B263E8F5C00000001 /* WaveformGeneratorTests.swift */,
 				B100000D263E8F5C00000001 /* HelpContentTests.swift */,
 				B1FFFF0000000000000000F1 /* PlayheadTests.swift */,
+				B1FFFF0000000000000000F3 /* VTTRegionsTests.swift */,
 				B100000F263E8F5C00000001 /* FilmstripTests.swift */,
 			);
 			path = QuickTrimTests;
@@ -286,8 +296,10 @@
 				A1C00001263E8F5C00000001 /* CropOverlayView.swift in Sources */,
 				A1D00001263E8F5C00000001 /* WaveformRendererView.swift in Sources */,
 				A1F00001263E8F5C00000001 /* AboutView.swift in Sources */,
+				A1F60001263E8F5C00000001 /* VTTImportView.swift in Sources */,
 				A1F10001263E8F5C00000001 /* HelpCenter.swift in Sources */,
 				A1F20001263E8F5C00000001 /* TrimSession.swift in Sources */,
+				A1F50001263E8F5C00000001 /* VTTRegions.swift in Sources */,
 				A1F30001263E8F5C00000001 /* FilmstripLoader.swift in Sources */,
 				A1F40001263E8F5C00000001 /* HelpContent.swift in Sources */,
 			);
@@ -305,9 +317,11 @@
 				B100000C263E8F5C00000001 /* WaveformGeneratorTests.swift in Sources */,
 				B100000E263E8F5C00000001 /* HelpContentTests.swift in Sources */,
 				B1FFFF0000000000000000F2 /* PlayheadTests.swift in Sources */,
+				B1FFFF0000000000000000F4 /* VTTRegionsTests.swift in Sources */,
 				B1000010263E8F5C00000001 /* FilmstripTests.swift in Sources */,
 				B1000011263E8F5C00000001 /* Region.swift in Sources */,
 				B1000012263E8F5C00000001 /* TrimSession.swift in Sources */,
+				B1000040263E8F5C00000001 /* VTTRegions.swift in Sources */,
 				B1000013263E8F5C00000001 /* AppState.swift in Sources */,
 				B1000014263E8F5C00000001 /* VideoExporter.swift in Sources */,
 				B1000015263E8F5C00000001 /* WaveformGenerator.swift in Sources */,

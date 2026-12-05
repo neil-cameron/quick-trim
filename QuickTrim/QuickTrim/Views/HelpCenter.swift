@@ -20,11 +20,12 @@ enum HelpCenter {
 
     private static var controller: HelpWindowController?
 
-    static func show(_ topicID: String = HelpContent.welcome.id) {
+    /// Opens a topic, scrolled to the heading with `anchor` if given.
+    static func show(_ topicID: String = HelpContent.welcome.id, anchor: String? = nil) {
         if controller == nil { controller = HelpWindowController() }
         controller?.showWindow(nil)
         controller?.window?.makeKeyAndOrderFront(nil)
-        controller?.open(HelpContent.topic(topicID) ?? HelpContent.welcome)
+        controller?.open(HelpContent.topic(topicID) ?? HelpContent.welcome, anchor: anchor)
         NSApp.activate()
     }
 
@@ -81,9 +82,9 @@ final class HelpWindowController: NSWindowController, NSToolbarDelegate, NSSearc
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
-    func open(_ topic: HelpTopic) {
+    func open(_ topic: HelpTopic, anchor: String? = nil) {
         sidebar.highlight(topic.id)
-        page.load(topic)
+        page.load(topic, anchor: anchor)
     }
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {

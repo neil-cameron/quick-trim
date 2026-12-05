@@ -39,6 +39,10 @@ struct ContentView: View {
 
         }
         .background(KeyEventHandler())
+        .sheet(isPresented: $appState.isShowingVTTSheet) {
+            VTTImportSheet()
+                .environmentObject(appState)
+        }
     }
 
     var mainLayout: some View {
