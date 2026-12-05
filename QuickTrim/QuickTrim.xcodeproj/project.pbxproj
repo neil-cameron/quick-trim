@@ -31,6 +31,7 @@
 		B100000A263E8F5C00000001 /* VideoExporterTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000009263E8F5C00000001 /* VideoExporterTests.swift */; };
 		B100000C263E8F5C00000001 /* WaveformGeneratorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B100000B263E8F5C00000001 /* WaveformGeneratorTests.swift */; };
 		B100000E263E8F5C00000001 /* HelpContentTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B100000D263E8F5C00000001 /* HelpContentTests.swift */; };
+		B1FFFF0000000000000000F2 /* PlayheadTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1FFFF0000000000000000F1 /* PlayheadTests.swift */; };
 		B1000010263E8F5C00000001 /* FilmstripTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B100000F263E8F5C00000001 /* FilmstripTests.swift */; };
 		B1000011263E8F5C00000001 /* Region.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000A263E8F5C00000001 /* Region.swift */; };
 		B1000012263E8F5C00000001 /* TrimSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1F20002263E8F5C00000001 /* TrimSession.swift */; };
@@ -69,6 +70,7 @@
 		B1000009263E8F5C00000001 /* VideoExporterTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoExporterTests.swift; sourceTree = "<group>"; };
 		B100000B263E8F5C00000001 /* WaveformGeneratorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WaveformGeneratorTests.swift; sourceTree = "<group>"; };
 		B100000D263E8F5C00000001 /* HelpContentTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HelpContentTests.swift; sourceTree = "<group>"; };
+		B1FFFF0000000000000000F1 /* PlayheadTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayheadTests.swift; sourceTree = "<group>"; };
 		B100000F263E8F5C00000001 /* FilmstripTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FilmstripTests.swift; sourceTree = "<group>"; };
 		B1000100263E8F5C00000001 /* QuickTrimTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = QuickTrimTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
@@ -169,6 +171,7 @@
 				B1000009263E8F5C00000001 /* VideoExporterTests.swift */,
 				B100000B263E8F5C00000001 /* WaveformGeneratorTests.swift */,
 				B100000D263E8F5C00000001 /* HelpContentTests.swift */,
+				B1FFFF0000000000000000F1 /* PlayheadTests.swift */,
 				B100000F263E8F5C00000001 /* FilmstripTests.swift */,
 			);
 			path = QuickTrimTests;
@@ -301,6 +304,7 @@
 				B100000A263E8F5C00000001 /* VideoExporterTests.swift in Sources */,
 				B100000C263E8F5C00000001 /* WaveformGeneratorTests.swift in Sources */,
 				B100000E263E8F5C00000001 /* HelpContentTests.swift in Sources */,
+				B1FFFF0000000000000000F2 /* PlayheadTests.swift in Sources */,
 				B1000010263E8F5C00000001 /* FilmstripTests.swift in Sources */,
 				B1000011263E8F5C00000001 /* Region.swift in Sources */,
 				B1000012263E8F5C00000001 /* TrimSession.swift in Sources */,

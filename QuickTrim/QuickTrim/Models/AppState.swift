@@ -12,6 +12,17 @@ class AppState: ObservableObject {
     /// Tolerance for time comparisons (seconds). Accounts for floating-point imprecision in seek operations.
     static let timeTolerance: Double = 0.01
 
+    /// A playhead this close before a marker counts as being in the region
+    /// after it. Seeks can land a hair short of the requested time, and
+    /// clicking a region must not leave the playhead "in" the one before.
+    static let boundarySnap: Double = 0.001
+
+    /// Seek times use nanoseconds: a coarse timescale such as 1/600 s rounds
+    /// down, so seeking to a region's start would land just before it.
+    static func playerTime(_ seconds: Double) -> CMTime {
+        CMTime(seconds: seconds, preferredTimescale: 1_000_000_000)
+    }
+
     // Media state
     @Published var videoURL: URL?
     @Published var player: AVPlayer?
@@ -550,7 +561,7 @@ class AppState: ObservableObject {
             return regions.max { $0.endTime < $1.endTime }
         }
 
-        return regions.first { $0.contains(time: clampedTime) }
+        return regions.first { $0.contains(time: clampedTime + Self.boundarySnap) }
     }
 
     // MARK: - Undo/Redo
@@ -595,7 +606,7 @@ class AppState: ObservableObject {
                     playFrom = seekTarget
                 }
                 safePlaybackStartTime = playFrom
-                let cmTime = CMTime(seconds: playFrom, preferredTimescale: 600)
+                let cmTime = Self.playerTime(playFrom)
                 player.seek(to: cmTime, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
                     self?.player?.play()
                 }
@@ -620,7 +631,7 @@ class AppState: ObservableObject {
                 } else {
                     startTime = 0
                 }
-                let cmTime = CMTime(seconds: startTime, preferredTimescale: 600)
+                let cmTime = Self.playerTime(startTime)
                 player.seek(to: cmTime, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
                     self?.player?.play()
                 }
@@ -636,13 +647,13 @@ class AppState: ObservableObject {
                 if inBinnedRegion {
                     // Find the next kept region
                     if let nextKept = keptRegions.first(where: { $0.startTime >= actualTime - Self.timeTolerance }) {
-                        let cmTime = CMTime(seconds: nextKept.startTime, preferredTimescale: 600)
+                        let cmTime = Self.playerTime(nextKept.startTime)
                         player.seek(to: cmTime, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
                             self?.player?.play()
                         }
                         return
                     } else if let firstKept = keptRegions.first {
-                        let cmTime = CMTime(seconds: firstKept.startTime, preferredTimescale: 600)
+                        let cmTime = Self.playerTime(firstKept.startTime)
                         player.seek(to: cmTime, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
                             self?.player?.play()
                         }
@@ -659,7 +670,7 @@ class AppState: ObservableObject {
         let targetTime = max(0, min(time, duration))
         currentTime = targetTime
 
-        let cmTime = CMTime(seconds: targetTime, preferredTimescale: 600)
+        let cmTime = Self.playerTime(targetTime)
         if let completion = completion {
             player?.seek(to: cmTime, toleranceBefore: .zero, toleranceAfter: .zero, completionHandler: completion)
         } else {
@@ -741,7 +752,7 @@ class AppState: ObservableObject {
         pendingSeekTime = targetTime
         currentTime = targetTime  // Update UI immediately
 
-        let cmTime = CMTime(seconds: targetTime, preferredTimescale: 600)
+        let cmTime = Self.playerTime(targetTime)
         player?.seek(to: cmTime, toleranceBefore: .zero, toleranceAfter: .zero)
     }
 

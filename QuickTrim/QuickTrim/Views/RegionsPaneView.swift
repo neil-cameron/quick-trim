@@ -233,6 +233,9 @@ struct RegionRowView: View {
             // Seek to start of region when clicked
             appState.seek(to: region.startTime)
         }
+        // A click on a region works even when the window wasn't active,
+        // instead of only bringing the window forward
+        .activatesOnFirstClick()
     }
 
     private var defaultName: String {
@@ -376,6 +379,17 @@ struct RegionRowView: View {
             } catch {
                 print("Failed to generate thumbnail: \(error)")
             }
+        }
+    }
+}
+
+private extension View {
+    @ViewBuilder
+    func activatesOnFirstClick() -> some View {
+        if #available(macOS 15.0, *) {
+            allowsWindowActivationEvents(true)
+        } else {
+            self
         }
     }
 }
