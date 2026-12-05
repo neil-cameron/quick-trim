@@ -102,6 +102,9 @@ class AppState: ObservableObject {
     // Export options
     @Published var exportRemoveAudio: Bool = false
     @Published var exportTranscode: Bool = false
+    /// Export each kept region as its own file into a chosen folder. Off
+    /// for each file opened.
+    @Published var exportAllRegions: Bool = false
 
     // Crop
     @Published var cropLeft: Int = 0
@@ -328,6 +331,7 @@ class AppState: ObservableObject {
         cropBottom = 0
         isCropModeActive = false
         isShowingVTTSheet = false
+        exportAllRegions = false
         regions = []
         undoStack = []
         redoStack = []
@@ -852,10 +856,26 @@ class AppState: ObservableObject {
         let keptRegions = regions.filter { !$0.isBinned }
         guard !keptRegions.isEmpty else { return }
 
+        let sourceExt = sourceURL.pathExtension.lowercased()
+
+        // Default to the same container the exporter will write
+        let outputExt: String
+        switch VideoExporter.outputFileType(outputExtension: "", sourceExtension: sourceExt, isAudioOnly: isAudioOnly) {
+        case .mov: outputExt = "mov"
+        case .m4v: outputExt = "m4v"
+        case .wav: outputExt = "wav"
+        case .aiff: outputExt = "aiff"
+        case .m4a: outputExt = "m4a"
+        default: outputExt = "mp4"
+        }
+
+        if exportAllRegions {
+            exportRegionsSeparately(sourceURL: sourceURL, outputExtension: outputExt)
+            return
+        }
+
         // Show save panel to get write permission
         let savePanel = NSSavePanel()
-
-        let sourceExt = sourceURL.pathExtension.lowercased()
 
         // Only offer containers the export path can actually produce: WAV and
         // AIFF can be kept as-is or encoded to M4A, but compressed sources
@@ -884,17 +904,6 @@ class AppState: ObservableObject {
 
         // Generate default filename
         let originalFilename = sourceURL.deletingPathExtension().lastPathComponent
-
-        // Default to the same container the exporter will write
-        let outputExt: String
-        switch VideoExporter.outputFileType(outputExtension: "", sourceExtension: sourceExt, isAudioOnly: isAudioOnly) {
-        case .mov: outputExt = "mov"
-        case .m4v: outputExt = "m4v"
-        case .wav: outputExt = "wav"
-        case .aiff: outputExt = "aiff"
-        case .m4a: outputExt = "m4a"
-        default: outputExt = "mp4"
-        }
         savePanel.nameFieldStringValue = "\(originalFilename)_export.\(outputExt)"
 
         // Set default directory to source file's directory
@@ -908,15 +917,7 @@ class AppState: ObservableObject {
         isCancellingExport = false
         exportProgress = 0
 
-        let options = ExportOptions(
-            removeAudio: exportRemoveAudio,
-            transcodeOutput: exportTranscode,
-            cropLeft: cropLeft,
-            cropTop: cropTop,
-            cropRight: cropRight,
-            cropBottom: cropBottom,
-            videoSize: videoNativeSize
-        )
+        let options = currentExportOptions
 
         exportTask = Task.detached { [weak self] in
             guard let self = self else { return }
@@ -981,6 +982,152 @@ extension AppState {
         guard isExporting, let exportTask, !isCancellingExport else { return }
         isCancellingExport = true
         exportTask.cancel()
+    }
+
+    var currentExportOptions: ExportOptions {
+        ExportOptions(
+            removeAudio: exportRemoveAudio,
+            transcodeOutput: exportTranscode,
+            cropLeft: cropLeft,
+            cropTop: cropTop,
+            cropRight: cropRight,
+            cropBottom: cropBottom,
+            videoSize: videoNativeSize
+        )
+    }
+
+    /// The kept regions with the names shown in the Regions list
+    /// ("Region N" when unnamed, counting binned regions too).
+    var keptRegionsWithNames: [(region: Region, name: String)] {
+        regions.enumerated()
+            .filter { !$0.element.isBinned }
+            .map { (region: $0.element, name: $0.element.name ?? "Region \($0.offset + 1)") }
+    }
+
+    /// Export All Regions: asks for a folder, then exports each kept region
+    /// to its own file, named "<original> - <region name>.<ext>".
+    fileprivate func exportRegionsSeparately(sourceURL: URL, outputExtension: String) {
+        let kept = keptRegionsWithNames
+        guard !kept.isEmpty else { return }
+
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.canCreateDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.title = "Export All Regions"
+        panel.message = kept.count == 1
+            ? "Choose a folder for the exported region"
+            : "Choose a folder for the \(kept.count) exported regions"
+        panel.prompt = "Export"
+        panel.directoryURL = sourceURL.deletingLastPathComponent()
+
+        guard panel.runModal() == .OK, let folder = panel.url else { return }
+
+        let filenames = VideoExporter.regionFilenames(
+            baseName: sourceURL.deletingPathExtension().lastPathComponent,
+            regionNames: kept.map(\.name),
+            fileExtension: outputExtension
+        )
+        let jobs = zip(kept, filenames).map { item, filename in
+            (region: item.region, url: folder.appendingPathComponent(filename))
+        }
+
+        // Like a save panel, confirm before writing over existing files
+        let existing = jobs.filter { FileManager.default.fileExists(atPath: $0.url.path) }
+        if !existing.isEmpty {
+            let alert = NSAlert()
+            let folderName = "\u{201C}\(folder.lastPathComponent)\u{201D}"
+            if existing.count == 1 {
+                alert.messageText = "\u{201C}\(existing[0].url.lastPathComponent)\u{201D} already exists. Do you want to replace it?"
+                alert.informativeText = "A file with the same name already exists in \(folderName). Replacing it will overwrite its current contents."
+            } else {
+                alert.messageText = "\(existing.count) of these files already exist. Do you want to replace them?"
+                alert.informativeText = "Files with the same names already exist in \(folderName). Replacing them will overwrite their current contents."
+            }
+            alert.alertStyle = .warning
+            alert.addButton(withTitle: "Cancel")
+            let replace = alert.addButton(withTitle: "Replace")
+            replace.hasDestructiveAction = true
+            guard alert.runModal() == .alertSecondButtonReturn else { return }
+        }
+
+        isExporting = true
+        isCancellingExport = false
+        exportProgress = 0
+
+        let options = currentExportOptions
+        let mediaWord = isAudioOnly ? "audio" : "video"
+        let total = max(jobs.reduce(0) { $0 + ($1.region.endTime - $1.region.startTime) }, .ulpOfOne)
+
+        exportTask = Task.detached { [weak self] in
+            guard let self = self else { return }
+            var finished: [URL] = []
+            var failure: Error?
+            var completedLength = 0.0
+
+            for job in jobs {
+                if Task.isCancelled { break }
+                let length = job.region.endTime - job.region.startTime
+                let before = completedLength
+                do {
+                    let url = try await VideoExporter.export(
+                        sourceURL: sourceURL,
+                        regions: [job.region],
+                        outputURL: job.url,
+                        options: options,
+                        progressHandler: { progress in
+                            DispatchQueue.main.async {
+                                self.exportProgress = min((before + progress * length) / total, 1)
+                            }
+                        }
+                    )
+                    finished.append(url)
+                    completedLength += length
+                } catch {
+                    if !(error is CancellationError || Task.isCancelled) { failure = error }
+                    break
+                }
+            }
+
+            let exported = finished
+            let error = failure
+            let wasCancelled = Task.isCancelled
+            await MainActor.run {
+                self.isExporting = false
+                self.isCancellingExport = false
+                self.exportTask = nil
+                self.exportProgress = error == nil && !wasCancelled ? 1.0 : 0
+
+                // Cancelling is the user's choice, not a failure; regions
+                // already exported are kept
+                if wasCancelled && error == nil { return }
+
+                let alert = NSAlert()
+                if let error {
+                    alert.messageText = "Export Failed"
+                    var text = error.localizedDescription
+                    if !exported.isEmpty {
+                        text += "\n\n\(exported.count) of \(jobs.count) regions were exported before the error."
+                    }
+                    alert.informativeText = text
+                    alert.alertStyle = .critical
+                } else {
+                    alert.messageText = "Export Complete"
+                    alert.informativeText = exported.count == 1
+                        ? "1 \(mediaWord) region exported to:\n\(folder.path)"
+                        : "\(exported.count) \(mediaWord) regions exported to:\n\(folder.path)"
+                    alert.alertStyle = .informational
+                }
+                alert.addButton(withTitle: "OK")
+                if !exported.isEmpty {
+                    alert.addButton(withTitle: "Show in Finder")
+                }
+                if alert.runModal() == .alertSecondButtonReturn {
+                    NSWorkspace.shared.activateFileViewerSelecting(exported)
+                }
+            }
+        }
     }
 }
 

@@ -196,6 +196,15 @@ enum HelpContent {
             .table([
                 ["**No sound**", "Exports the video without its audio. Video files only."],
                 ["**Transcode output**", "Re-encodes instead of copying. Slower, but useful if another app has trouble with a losslessly exported file."],
+                ["**Export all regions**", "Exports each kept region as its own file instead of joining them. Off for each file you open."],
+            ]),
+            .heading("Export each region separately", anchor: "all-regions"),
+            .paragraph("Turn on Export all regions, click Export All, and choose a folder. Each kept region is saved there as its own file, named after the original file and the region, like `Interview - Opening remarks.mp4`. Unnamed regions use their number, like `Interview - Region 3.mp4`."),
+            .bullets([
+                "Binned regions aren\u{2019}t exported.",
+                "Region names longer than 60 characters are shortened in the file name.",
+                "If any of the files already exist, QuickTrim asks before replacing them.",
+                "If you cancel, the regions already exported are kept.",
             ]),
             .heading("File formats", anchor: "formats"),
             .table([

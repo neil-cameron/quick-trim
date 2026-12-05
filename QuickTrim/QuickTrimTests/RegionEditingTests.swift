@@ -246,4 +246,24 @@ final class RegionEditingTests: XCTestCase {
         state.moveMarker(at: 0, to: 5)
         XCTAssertEqual(state.regions.map(\.name), ["A", nil])
     }
+
+    // MARK: Export All Regions
+
+    func testKeptRegionsUseTheirListedNames() {
+        let state = makeState()
+        mark(state, at: 2, 5)
+        state.regions[1].isBinned = true
+        state.regions[2].name = "Ending"
+        let kept = state.keptRegionsWithNames
+        XCTAssertEqual(kept.map(\.name), ["Region 1", "Ending"])
+        XCTAssertEqual(kept.map(\.region.startTime), [0, 5])
+    }
+
+    func testExportAllRegionsIsOffForEachNewFile() {
+        let state = makeState()
+        XCTAssertFalse(state.exportAllRegions)
+        state.exportAllRegions = true
+        state.cleanUp()
+        XCTAssertFalse(state.exportAllRegions)
+    }
 }

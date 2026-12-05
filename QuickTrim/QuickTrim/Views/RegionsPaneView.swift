@@ -88,7 +88,7 @@ struct RegionsPaneView: View {
                     Button(action: { appState.exportVideo() }) {
                         HStack {
                             Image(systemName: "square.and.arrow.up")
-                            Text("Export")
+                            Text(appState.exportAllRegions ? "Export All" : "Export")
                         }
                         .frame(maxWidth: .infinity)
                     }
@@ -110,6 +110,9 @@ struct RegionsPaneView: View {
 
                             Toggle("Transcode output", isOn: $appState.exportTranscode)
                                 .disabled(appState.isAudioOnly)
+
+                            Toggle("Export all regions", isOn: $appState.exportAllRegions)
+                                .help("Export each kept region as its own file into a folder you choose")
                         }
                         .padding()
                         .frame(width: 200)

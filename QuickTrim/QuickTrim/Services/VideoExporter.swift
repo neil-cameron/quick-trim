@@ -411,3 +411,49 @@ class VideoExporter {
     }
 
 }
+
+// MARK: - Export All Regions file names
+
+extension VideoExporter {
+    /// Region names longer than this are cut down in file names.
+    static let maxRegionNameLength = 60
+
+    /// "<base> - <region name>.<ext>" for each region, in order. Names are
+    /// made safe for Finder and cut to `maxRegionNameLength`; repeats get
+    /// " (2)", " (3)"… so no two files collide (ignoring case, as macOS does).
+    static func regionFilenames(baseName: String, regionNames: [String], fileExtension: String) -> [String] {
+        var used = Set<String>()
+        return regionNames.map { name in
+            let stem = "\(baseName) - \(filenamePart(from: name))"
+            var candidate = stem
+            var number = 2
+            while used.contains(candidate.lowercased()) {
+                candidate = "\(stem) (\(number))"
+                number += 1
+            }
+            used.insert(candidate.lowercased())
+            return fileExtension.isEmpty ? candidate : "\(candidate).\(fileExtension)"
+        }
+    }
+
+    /// A region name as part of a file name: slashes and colons (which
+    /// Finder can't show in names) become hyphens, control characters go,
+    /// and long names are cut at a word break near the limit if there is one.
+    static func filenamePart(from name: String, maxLength: Int = maxRegionNameLength) -> String {
+        let cleaned = String(String.UnicodeScalarView(name.unicodeScalars.compactMap { scalar in
+            if scalar == "/" || scalar == ":" { return "-" }
+            return CharacterSet.controlCharacters.contains(scalar) ? nil : scalar
+        }))
+        var text = cleaned.trimmingCharacters(in: .whitespaces)
+
+        if text.count > maxLength {
+            var cut = String(text.prefix(maxLength))
+            if let space = cut.lastIndex(of: " "),
+               cut.distance(from: cut.startIndex, to: space) >= maxLength * 3 / 4 {
+                cut = String(cut[..<space])
+            }
+            text = cut.trimmingCharacters(in: CharacterSet.whitespaces.union(CharacterSet(charactersIn: "-–—,;.")))
+        }
+        return text.isEmpty ? "Region" : text
+    }
+}

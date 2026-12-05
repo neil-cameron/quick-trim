@@ -114,4 +114,37 @@ final class VideoExporterTests: XCTestCase {
         }
         XCTAssertFalse(FileManager.default.fileExists(atPath: output.path))
     }
+
+    // MARK: Export All Regions file names
+
+    func testRegionFilenamesAppendTheRegionName() {
+        let names = VideoExporter.regionFilenames(
+            baseName: "Original Video Name", regionNames: ["Region 1", "Opening remarks"], fileExtension: "mp4")
+        XCTAssertEqual(names, ["Original Video Name - Region 1.mp4", "Original Video Name - Opening remarks.mp4"])
+    }
+
+    func testRepeatedRegionNamesDontCollide() {
+        let names = VideoExporter.regionFilenames(
+            baseName: "Talk", regionNames: ["Q&A", "q&a", "Q&A"], fileExtension: "mov")
+        XCTAssertEqual(names, ["Talk - Q&A.mov", "Talk - q&a (2).mov", "Talk - Q&A (3).mov"])
+    }
+
+    func testRegionNamesAreMadeSafeForFinder() {
+        XCTAssertEqual(VideoExporter.filenamePart(from: "Before/after: part 2"), "Before-after- part 2")
+        XCTAssertEqual(VideoExporter.filenamePart(from: "Tab\there"), "Tabhere")
+        XCTAssertEqual(VideoExporter.filenamePart(from: "   "), "Region")
+    }
+
+    func testLongRegionNamesAreCutAtAWordBreak() {
+        let long = "The quick brown fox jumps over the lazy dog and keeps running far beyond the edge of town"
+        let part = VideoExporter.filenamePart(from: long)
+        XCTAssertLessThanOrEqual(part.count, VideoExporter.maxRegionNameLength)
+        XCTAssertEqual(part, "The quick brown fox jumps over the lazy dog and keeps")
+        XCTAssertFalse(part.hasSuffix(" "))
+    }
+
+    func testLongNamesWithoutSpacesAreCutAtTheLimit() {
+        let part = VideoExporter.filenamePart(from: String(repeating: "x", count: 200))
+        XCTAssertEqual(part.count, VideoExporter.maxRegionNameLength)
+    }
 }
